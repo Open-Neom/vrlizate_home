@@ -134,7 +134,17 @@ void main() {
           topology: HomePlazaTopology.distributedCruciform,
         );
         expect(layout.elevations, hasLength(6));
-        expect(layout.seats, hasLength(4));
+        expect(layout.seats.length, greaterThanOrEqualTo(11));
+        expect(
+          layout.seats.map((s) => s.id),
+          containsAll([
+            'arrival_water_west',
+            'arrival_water_east',
+            'belvedere_overlook_west',
+            'belvedere_overlook_east',
+            'lobby_gallery_bench',
+          ]),
+        );
 
         final space = HomeWalkSpace(
           rooms: layout.rooms,
@@ -240,6 +250,36 @@ void main() {
         expect(crowd.groundYAt(0, 36.0), closeTo(0.36, 1e-6));
         expect(crowd.groundYAt(0, 56.5), closeTo(0.95, 1e-6));
         crowd.dispose();
+
+        // 8. Hollow open-sky Rotonda oculus leaves center sky (0, 36) unobstructed
+        //    and all 4 bench backrests stay >= 0.25 m below seated eye height.
+        final overheadRotundaBlockers = layout.boxes.where(
+          (b) =>
+              b.name != 'ecosystem_atrium_sky' &&
+              b.y > 5.0 &&
+              (0.0 - b.x).abs() < b.width / 2 &&
+              (36.0 - b.z).abs() < b.depth / 2,
+        );
+        expect(overheadRotundaBlockers, isEmpty);
+        for (final back in layout.boxes.where(
+          (b) => b.name.contains('_bench_back_'),
+        )) {
+          final topY = back.y + back.height / 2;
+          final nearestSeat = layout.seats.reduce(
+            (a, b) =>
+                ((a.x - back.x) * (a.x - back.x) +
+                    (a.z - back.z) * (a.z - back.z)) <=
+                ((b.x - back.x) * (b.x - back.x) +
+                    (b.z - back.z) * (b.z - back.z))
+                ? a
+                : b,
+          );
+          expect(
+            nearestSeat.seatedEyeY - topY,
+            greaterThanOrEqualTo(0.25),
+            reason: '${back.name} must stay well below seated eye height',
+          );
+        }
       },
     );
   });

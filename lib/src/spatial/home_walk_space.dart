@@ -34,6 +34,7 @@ class HomeWalkableElevation {
        endElevationMeters = elevationMeters,
        axis = HomeElevationAxis.posZ,
        archHeightMeters = 0.0,
+       markLandings = false,
        centerX = 0.0,
        centerZ = 0.0,
        innerRadius = 0.0,
@@ -49,6 +50,7 @@ class HomeWalkableElevation {
     required this.endElevationMeters,
     required this.axis,
     this.archHeightMeters = 0.0,
+    this.markLandings = false,
     this.id,
   }) : kind = HomeWalkableElevationKind.ramp,
        centerX = 0.0,
@@ -73,7 +75,8 @@ class HomeWalkableElevation {
        startElevationMeters = centerElevationMeters,
        endElevationMeters = rimElevationMeters,
        axis = HomeElevationAxis.posZ,
-       archHeightMeters = 0.0;
+       archHeightMeters = 0.0,
+       markLandings = false;
 
   final String? id;
   final HomeWalkableElevationKind kind;
@@ -81,6 +84,9 @@ class HomeWalkableElevation {
   final double startElevationMeters;
   final double endElevationMeters;
   final HomeElevationAxis axis;
+
+  /// Inlay the first and last walking strips in a contrasting stone.
+  final bool markLandings;
   final double archHeightMeters;
   final double centerX, centerZ, innerRadius, outerRadius;
 
@@ -149,6 +155,9 @@ class HomeInteractiveSeat {
     required this.standUpZ,
     this.groundY = 0.0,
     this.seatedEyeOffset = 1.14,
+    this.width = 1.0,
+    this.depth = 2.0,
+    this.seatHeight = 0.90,
   });
 
   final String id;
@@ -161,6 +170,9 @@ class HomeInteractiveSeat {
   final double standUpZ;
   final double groundY;
   final double seatedEyeOffset;
+  final double width;
+  final double depth;
+  final double seatHeight;
 
   double get seatedEyeY => groundY + seatedEyeOffset;
 
@@ -171,25 +183,130 @@ class HomeInteractiveSeat {
     return dx * dx + dz * dz;
   }
 
+  /// Closest horizontal distance from [eye] to this seat's XZ footprint so
+  /// approaching either end of a long bench or sofa detects it reliably.
+  double horizontalDistanceToEdge(vm.Vector3 eye) {
+    final halfW = math.max(0.25, width * 0.5);
+    final halfD = math.max(0.25, depth * 0.5);
+    final clampedX = eye.x.clamp(x - halfW, x + halfW);
+    final clampedZ = eye.z.clamp(z - halfD, z + halfD);
+    final dx = clampedX - eye.x;
+    final dz = clampedZ - eye.z;
+    return math.sqrt(dx * dx + dz * dz);
+  }
+
+  /// 3D ray-AABB intersection against this seat's cushion and backrest envelope.
+  /// Returns the entry distance along [direction] (`>= 0`) when hit within
+  /// [maxDistance], or `null` on miss.
+  double? rayIntersects(
+    vm.Vector3 origin,
+    vm.Vector3 direction, {
+    double maxDistance = 4.2,
+  }) {
+    final dirLenSq =
+        direction.x * direction.x +
+        direction.y * direction.y +
+        direction.z * direction.z;
+    if (!dirLenSq.isFinite || dirLenSq < 1e-8) return null;
+    final invLen = 1.0 / math.sqrt(dirLenSq);
+    final dx = direction.x * invLen;
+    final dy = direction.y * invLen;
+    final dz = direction.z * invLen;
+
+    const pad = 0.14;
+    final halfW = math.max(0.25, width * 0.5) + pad;
+    final halfD = math.max(0.25, depth * 0.5) + pad;
+    final minX = x - halfW;
+    final maxX = x + halfW;
+    final minY = groundY;
+    final maxY = groundY + math.max(0.65, seatHeight) + 0.25;
+    final minZ = z - halfD;
+    final maxZ = z + halfD;
+
+    var tMin = 0.0;
+    var tMax = maxDistance;
+
+    bool slab(double o, double d, double lo, double hi) {
+      if (d.abs() < 1e-7) {
+        return o >= lo && o <= hi;
+      }
+      final inv = 1.0 / d;
+      var t0 = (lo - o) * inv;
+      var t1 = (hi - o) * inv;
+      if (t0 > t1) {
+        final tmp = t0;
+        t0 = t1;
+        t1 = tmp;
+      }
+      if (t0 > tMin) tMin = t0;
+      if (t1 < tMax) tMax = t1;
+      return tMin <= tMax;
+    }
+
+    if (!slab(origin.x, dx, minX, maxX)) return null;
+    if (!slab(origin.y, dy, minY, maxY)) return null;
+    if (!slab(origin.z, dz, minZ, maxZ)) return null;
+    return tMin <= maxDistance ? tMin : null;
+  }
+
+  /// Returns the effective focus distance when the viewer is either looking
+  /// directly at this seat's 3D volume (ray hit within [maxDistance] + 0.8 m)
+  /// or standing close to any part of its footprint while facing toward it.
+  double? focusDistanceFrom(
+    vm.Vector3 eye,
+    vm.Vector3 forward, {
+    double maxDistance = 3.4,
+    double minForwardDot = 0.44,
+  }) {
+    final edgeDist = horizontalDistanceToEdge(eye);
+    if (!edgeDist.isFinite) return null;
+    final verticalDelta = (eye.y - (groundY + 1.6)).abs();
+    if (verticalDelta > 1.8) return null;
+
+    final rayHit = rayIntersects(eye, forward, maxDistance: maxDistance + 0.8);
+    if (rayHit != null && edgeDist <= maxDistance + 0.6) {
+      return edgeDist;
+    }
+    if (edgeDist > maxDistance) return null;
+    if (edgeDist < 0.22) return edgeDist;
+
+    final fLen = math.sqrt(forward.x * forward.x + forward.z * forward.z);
+    if (!fLen.isFinite || fLen < 1e-4) return null;
+    final fx = forward.x / fLen;
+    final fz = forward.z / fLen;
+
+    // Accept gazing toward either the nearest edge point on the bench or its center.
+    final halfW = math.max(0.25, width * 0.5);
+    final halfD = math.max(0.25, depth * 0.5);
+    final nearestX = eye.x.clamp(x - halfW, x + halfW);
+    final nearestZ = eye.z.clamp(z - halfD, z + halfD);
+    final ndx = nearestX - eye.x;
+    final ndz = nearestZ - eye.z;
+    final nLen = math.sqrt(ndx * ndx + ndz * ndz);
+    final edgeDot = nLen > 1e-4 ? (ndx / nLen) * fx + (ndz / nLen) * fz : 1.0;
+
+    final cdx = x - eye.x;
+    final cdz = z - eye.z;
+    final cLen = math.sqrt(cdx * cdx + cdz * cdz);
+    final centerDot = cLen > 1e-4 ? (cdx / cLen) * fx + (cdz / cLen) * fz : 1.0;
+
+    return math.max(edgeDot, centerDot) >= minForwardDot ? edgeDist : null;
+  }
+
   /// True when the viewer is close enough and looking toward this bench.
   bool isFocusedBy(
     vm.Vector3 eye,
     vm.Vector3 forward, {
-    double maxDistance = 2.8,
-    double minForwardDot = 0.58,
-  }) {
-    final dx = x - eye.x;
-    final dz = z - eye.z;
-    final distSq = dx * dx + dz * dz;
-    if (!distSq.isFinite || distSq > maxDistance * maxDistance) return false;
-    if (distSq < 0.04) return true;
-    final fLen = math.sqrt(forward.x * forward.x + forward.z * forward.z);
-    if (!fLen.isFinite || fLen < 1e-4) return false;
-    final invD = 1.0 / math.sqrt(distSq);
-    final dot =
-        (dx * invD) * (forward.x / fLen) + (dz * invD) * (forward.z / fLen);
-    return dot >= minForwardDot;
-  }
+    double maxDistance = 3.4,
+    double minForwardDot = 0.44,
+  }) =>
+      focusDistanceFrom(
+        eye,
+        forward,
+        maxDistance: maxDistance,
+        minForwardDot: minForwardDot,
+      ) !=
+      null;
 }
 
 /// Lightweight XZ body collision + optional smooth multi-elevation surface

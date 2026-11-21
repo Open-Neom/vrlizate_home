@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'demo_preview_data.dart';
 import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
+import 'home_plaza_crowd.dart';
 import 'vr_demo_library_model.dart';
 import '../ecosystem/vr_home_ecosystem_room.dart';
 import '../ecosystem/vr_home_room_presentation.dart';
@@ -18,6 +19,8 @@ import '../ecosystem/vr_home_room_content.dart';
 enum VrHomeCatalogExit { home, pairController }
 
 enum VrHomeSound { connected, disconnected, hover, click, open }
+
+enum VrHomeNpcMicrophoneState { idle, opening, listening }
 
 /// Semantic spatial actions; inference and permissions belong to the host.
 enum VrHomeActionType {
@@ -88,6 +91,7 @@ class VrHomeNpcDescriptor {
     required this.displayName,
     required this.role,
     required this.speciesName,
+    this.voiceGender = VrAvatarVoiceGender.system,
     required this.ambientComment,
     required this.position,
     this.nearestRoomTitle,
@@ -98,10 +102,26 @@ class VrHomeNpcDescriptor {
   final String displayName;
   final String role;
   final String speciesName;
+  final VrAvatarVoiceGender voiceGender;
   final String ambientComment;
   final vm.Vector3 position;
   final String? nearestRoomTitle;
   final String? plazaBanner;
+
+  factory VrHomeNpcDescriptor.fromVisitor(
+    HomePlazaVisitorState visitor, {
+    String? plazaBanner,
+  }) => VrHomeNpcDescriptor(
+    id: visitor.id,
+    displayName: visitor.displayName,
+    role: visitor.role,
+    speciesName: visitor.appearance.species.name,
+    voiceGender: visitor.voiceGender,
+    ambientComment: visitor.ambientComment,
+    position: vm.Vector3(visitor.x, 0, visitor.z),
+    nearestRoomTitle: visitor.nearestRoomTitle,
+    plazaBanner: plazaBanner,
+  );
 }
 
 /// Pure-SDK avatar speech/thought bubble projected by the player via WordSphere
@@ -128,6 +148,16 @@ typedef VrHomePreviewResolver =
       String? subtitle,
       Color? color,
     });
+
+/// Actions owned by the host's current system menu or text keyboard.
+typedef VrHomeHostControllerCaptions = ({
+  String? a,
+  String? b,
+  String? x,
+  String? y,
+  String l,
+  String r,
+});
 
 /// Host-owned capabilities borrowed by a spatial Home session.
 ///
@@ -157,6 +187,7 @@ class VrHomeSpatialBindings {
     this.onSound,
     this.onVisitorGreeted,
     this.onOpenAvatarWordsphere,
+    this.hostControllerCaptions,
     this.avatarBubbles,
     this.peerSnapshots,
     this.peerRemovals,
@@ -177,6 +208,7 @@ class VrHomeSpatialBindings {
     this.npcText,
     this.npcBusy,
     this.npcListening,
+    this.npcOpeningMicrophone,
     this.npcSpeakingTts,
     this.npcSubtitle,
     this.npcWriteEnabled = false,
@@ -258,6 +290,10 @@ class VrHomeSpatialBindings {
   /// WordSphere and write a spoken/thought message shown on their avatar.
   final VoidCallback? onOpenAvatarWordsphere;
 
+  /// Return only actions this host handles. A standalone scene has no
+  /// system shoulder shortcuts. Null face captions leave control with Home.
+  final VrHomeHostControllerCaptions? Function()? hostControllerCaptions;
+
   /// Optional stream of spoken/thought avatar messages projected by the player.
   final Stream<VrHomeAvatarBubble>? avatarBubbles;
 
@@ -306,6 +342,18 @@ class VrHomeSpatialBindings {
   final String Function()? npcText;
   final bool Function()? npcBusy;
   final bool Function()? npcListening;
+  /// True while the host requests access or starts the speech recognizer.
+  /// Hosts notify [npcChanges] when this or [npcListening] changes.
+  final bool Function()? npcOpeningMicrophone;
+
+  VrHomeNpcMicrophoneState get npcMicrophoneState {
+    if (npcListening?.call() == true) return VrHomeNpcMicrophoneState.listening;
+    if (npcOpeningMicrophone?.call() == true) {
+      return VrHomeNpcMicrophoneState.opening;
+    }
+    return VrHomeNpcMicrophoneState.idle;
+  }
+
   final bool Function()? npcSpeakingTts;
   final String Function()? npcSubtitle;
   final bool npcWriteEnabled;

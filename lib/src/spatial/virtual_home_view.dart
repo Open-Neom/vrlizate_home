@@ -15,9 +15,12 @@ import '../../utils/constants/vr_home_translation_constants.dart';
 import 'laser_pointer_node.dart';
 import 'demo_preview_data.dart';
 import 'home_ecosystem_layout.dart';
+import 'home_lobby_layout.dart';
 import 'home_plaza_crowd.dart';
+import 'vr_home_plaza_tutorial.dart';
 import 'home_spatial_metrics.dart';
 import 'home_walk_space.dart';
+import 'home_world_interaction.dart';
 import 'home_showcase.dart';
 import 'portal_gaze_rearm.dart';
 import 'virtual_home_hud_coordinator.dart';
@@ -28,6 +31,7 @@ import 'vr_demo_library_model.dart';
 import 'vr_demo_library_panel.dart';
 import 'vr_home_input_policy.dart';
 import 'vr_home_loading_splash_overlay.dart';
+import 'vr_home_npc_microphone_hud.dart';
 import 'vr_home_spatial_bindings.dart';
 import 'vr_home_room_panel.dart';
 import '../ecosystem/vr_home_room_controller.dart';
@@ -46,6 +50,18 @@ String vrHomeAssistantDescription(String text) {
   return characters.length <= 700
       ? String.fromCharCodes(characters)
       : '${String.fromCharCodes(characters.take(699))}…';
+}
+
+enum _HomeBackAction {
+  silence('Callar'),
+  cancelTravel('Detener'),
+  close('Cerrar'),
+  hide('Ocultar'),
+  stand('Levantarse'),
+  jump('Saltar');
+
+  const _HomeBackAction(this.caption);
+  final String caption;
 }
 
 /// A JSON-only snapshot in Home world units; orientation is explicitly radians.
@@ -326,6 +342,13 @@ Future<VrWorldActionPanel3D> createVrHomeNpcDialoguePanel({
       ? subtitleOverride.trim()
       : 'IA EMBEBIDA · OPCIONAL LEER EN VOZ (TTS)';
   final actions = <VrWorldAction>[
+    if (VrHomePlazaTutorial.isGuide(npc.id))
+      VrWorldAction(
+        id: 'npc:tutorial_next',
+        label: VrHomePlazaTutorial.advancePanelLabel(displayBody),
+        enabled: !busy && !listening,
+        onPressed: () => onAction('tutorial_next'),
+      ),
     VrWorldAction(
       id: 'npc:recommend',
       label: 'Recomiéndame algo',
@@ -467,6 +490,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   late HomeWalkSpace _walkSpace;
   HomeInteractiveSeat? _seatedSeat;
   HomeInteractiveSeat? _focusedSeat;
+  double? _focusedSeatDistance;
+  HomeInteractiveTarget? _focusedTarget;
+  Node? _hoveredNode;
+  double? _hoveredHitDistance;
+  HomeExhibit? _hoveredExhibit;
+  VrHomeEcosystemRoom? _hoveredRoom;
+  bool _hoveredLibrary = false;
   vm.Vector3? _lastSafePosition;
   final VrSpatialInputState _gamepadMotion = VrSpatialInputState();
   final PortalGazeRearm _portalRearm = PortalGazeRearm();
@@ -540,6 +570,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   VrWorldPose? _npcPose;
   VrHomeNpcDescriptor? _activeNpc;
   VrHomeNpcDescriptor? _nativeTalkingNpc;
+  final _npcMicrophone = ValueNotifier(VrHomeNpcMicrophoneState.idle);
   String? _focusedNpcId;
   int _npcPromptCycleIndex = 0;
   final ValueNotifier<String?> _contextualActionPrompt = ValueNotifier<String?>(
@@ -586,7 +617,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   String _currentZoneName = 'Biblioteca';
   double _time = 0.0;
   String _statusMessage =
-      'A: Entrar / sostener=Turbo · B: Atrás / Saltar · X: Voz · Y: Menú · L: WordSphere · R: Menú VR';
+      'Usa el mando para caminar y enfocar un lugar o personaje.';
   // Open in touch-only preparation; hiding controls enters headset interaction.
   bool _hudHidden = false;
 
@@ -598,31 +629,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _optionsPanel != null ||
       _npcPanel != null;
 
-  static const _navigationControllerActions = {
-    'A': 'OK/Turbo',
-    'B': 'Atrás',
-    'X': 'Voz',
-    'Y': 'Menú',
-    'L': 'Escribir',
-    'R': 'Menú',
-  };
-  static const _npcFocusControllerActions = {
-    'A': 'Saludar',
-    'B': 'Atrás',
-    'X': 'Escuchar',
-    'Y': 'Charlar',
-    'L': 'Escribir',
-    'R': 'Menú',
-  };
-  static const _modalControllerActions = {
-    'A': 'Aceptar',
-    'B': 'Cerrar',
-    'X': 'Voz',
-    'Y': 'Menú',
-    'L': 'Escribir',
-    'R': 'Menú',
-  };
-
+  ({String a, String b, String x, String y, String l, String r})?
+  _lastControllerCaptions;
+  String? _hoveredAction;
+  String? _controllerRoomId;
+  bool _insideActionRoom = false;
   @override
   void initState() {
     super.initState();
@@ -1150,6 +1161,31 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _engageNativeNpcBubble(tappedNpc);
       return;
     }
+    if (!_hasWorldModal && _seatedSeat == null) {
+      HomeInteractiveSeat? tappedSeat;
+      var tappedSeatDist = double.infinity;
+      for (final seat in _worldBuilder.ecosystemLayout.seats) {
+        final d = seat.rayIntersects(ray.origin, ray.direction, maxDistance: 4.2);
+        if (d != null && d < tappedSeatDist) {
+          tappedSeatDist = d;
+          tappedSeat = seat;
+        }
+      }
+      if (tappedSeat != null &&
+          (hit == null ||
+              _worldBuilder.blocksPointer(hit.node) ||
+              tappedSeatDist <= hit.distance + 0.35)) {
+        final event = _arbiter.acquire(
+          type: VrInputType.select,
+          source: VrInputSource.touch,
+        );
+        event.consume();
+        _arbiter.submit(event);
+        _arbiter.release(event);
+        _sitOnSeat(tappedSeat);
+        return;
+      }
+    }
     if (hit != null && !_worldBuilder.blocksPointer(hit.node)) {
       final event = _arbiter.acquire(
         type: VrInputType.select,
@@ -1173,73 +1209,73 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
   }
 
+  _HomeBackAction _backAction({required bool libraryInFront}) {
+    if (_nativeTalkingNpc != null && _bindings.npcSpeakingTts?.call() == true) {
+      return _HomeBackAction.silence;
+    }
+    if (_locomotion.isJumping) return _HomeBackAction.cancelTravel;
+    if (_hasWorldModal) return _HomeBackAction.close;
+    if (libraryInFront) return _HomeBackAction.hide;
+    if (_seatedSeat != null) return _HomeBackAction.stand;
+    return _HomeBackAction.jump;
+  }
+
   void _handleBackAction() {
-    // B steps back one layer at a time:
-    // 1) Active teleport flight -> cancel safely.
-    // 2) Top world modal (catalog item / room / options / assistant / NPC) -> close that layer.
-    // 3) Main Menu (library) open -> hide the Main Menu.
-    // 4) Nothing open to cancel or go back from -> Jump!
     _demoAfterJump = null;
     _modalLaserTriggerQueued = false;
     _modalLaserTarget = null;
-    if (_bindings.npcSpeakingTts?.call() == true && _nativeTalkingNpc != null) {
-      final npc = _nativeTalkingNpc!;
-      unawaited(
-        _bindings.onNpcAction?.call(
-          'cancel',
-          npc,
-          _npcSpatialContext('cancel', npc),
-        ),
-      );
-      HapticFeedback.selectionClick();
-      return;
-    }
-    if (_locomotion.isJumping) {
-      _cancelJumpSafely();
-      HapticFeedback.selectionClick();
-      setState(
-        () => _statusMessage =
-            'Recorrido detenido · Suelta el stick para volver a caminar',
-      );
-      return;
-    }
-    if (_hasWorldModal) {
-      _dismissWorldModal();
-      return;
-    }
-    if (_isLibraryInFrontOfViewer() && !_libraryHiddenByUser) {
-      _libraryHiddenByUser = true;
-      _library?.root.visible = false;
-      HapticFeedback.selectionClick();
-      setState(() {
-        _statusMessage = VrHomeTranslationConstants.mainMenuHiddenStatus;
-      });
-      return;
-    }
-    if (_seatedSeat != null) {
-      _standUpFromSeat();
-      return;
-    }
-    if (_locomotion.triggerHop()) {
-      HapticFeedback.lightImpact();
-      _bindings.onSound?.call(VrHomeSound.hover);
+    switch (_backAction(libraryInFront: _isLibraryInFrontOfViewer())) {
+      case _HomeBackAction.silence:
+        final npc = _nativeTalkingNpc!;
+        unawaited(
+          _bindings.onNpcAction?.call(
+            'cancel',
+            npc,
+            _npcSpatialContext('cancel', npc),
+          ),
+        );
+        HapticFeedback.selectionClick();
+      case _HomeBackAction.cancelTravel:
+        _cancelJumpSafely();
+        HapticFeedback.selectionClick();
+        setState(
+          () => _statusMessage =
+              'Recorrido detenido · Suelta el stick para volver a caminar',
+        );
+      case _HomeBackAction.close:
+        _dismissWorldModal();
+      case _HomeBackAction.hide:
+        _libraryHiddenByUser = true;
+        _library?.root.visible = false;
+        HapticFeedback.selectionClick();
+        setState(
+          () =>
+              _statusMessage = VrHomeTranslationConstants.mainMenuHiddenStatus,
+        );
+      case _HomeBackAction.stand:
+        _standUpFromSeat();
+      case _HomeBackAction.jump:
+        if (_locomotion.triggerHop()) {
+          HapticFeedback.lightImpact();
+          _bindings.onSound?.call(VrHomeSound.hover);
+        }
     }
   }
 
-  HomeInteractiveSeat? _findFocusedSeat() {
+  ({HomeInteractiveSeat seat, double distance})? _findFocusedSeatWithDistance() {
     final seats = _worldBuilder.ecosystemLayout.seats;
     if (seats.isEmpty || _seatedSeat != null) return null;
     HomeInteractiveSeat? best;
-    var bestDistSq = double.infinity;
+    var bestDist = double.infinity;
     for (final seat in seats) {
-      if (!seat.isFocusedBy(_rig.eyeCenter, _rig.forward)) continue;
-      final dSq = seat.horizontalDistanceSquared(_rig.eyeCenter);
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
+      final d = seat.focusDistanceFrom(_rig.eyeCenter, _rig.forward);
+      if (d == null) continue;
+      if (d < bestDist) {
+        bestDist = d;
         best = seat;
       }
     }
-    return best;
+    return best == null ? null : (seat: best, distance: bestDist);
   }
 
   void _sitOnSeat(HomeInteractiveSeat seat) {
@@ -1314,21 +1350,88 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _bindings.onGamepadConnectionChanged?.call(_gamepadDriver, attached);
   }
 
-  void _syncControllerActions({bool initial = false}) {
-    if (!mounted ||
-        _isDemoActive ||
-        (!initial && !(ModalRoute.of(context)?.isCurrent ?? true))) {
-      return;
+  ({String caption, String? command}) _npcVoiceAction(String npcId) {
+    final currentSpeaker = _nativeTalkingNpc?.id == npcId;
+    if (currentSpeaker) {
+      switch (_bindings.npcMicrophoneState) {
+        case VrHomeNpcMicrophoneState.listening:
+          return (caption: 'Terminar', command: 'listen');
+        case VrHomeNpcMicrophoneState.opening:
+          return (caption: 'Espera', command: null);
+        case VrHomeNpcMicrophoneState.idle:
+          break;
+      }
     }
-    // Update only at ownership/modal transitions, never from the frame loop.
-    // The service deduplicates unchanged captions and preserves held inputs.
+    if (currentSpeaker && _bindings.npcSpeakingTts?.call() == true) {
+      return (caption: 'Callar', command: 'tts');
+    }
+    if (_bindings.npcListening == null) {
+      return (caption: 'Escuchar', command: 'tts');
+    }
+    if (_bindings.npcBusy?.call() == true) {
+      return (caption: 'Espera', command: null);
+    }
+    return (caption: 'Hablar', command: 'listen');
+  }
+
+  String? _activeNpcLiveText(String? npcId) => npcId == null
+      ? null
+      : (_bindings.npcLatestBark?.call(npcId) ?? _bindings.npcText?.call());
+
+  void _syncControllerActions({bool initial = false, bool onFrame = false}) {
+    if (!mounted || _isDemoActive) return;
+    final library = !_libraryHiddenByUser && _isLibraryInFrontOfViewer();
+    final modal = _hasWorldModal;
+    final npcId = modal ? null : _focusedNpcId;
+    final voiceNpcId = modal ? null : _npcWithMicrophone?.id ?? npcId;
+    final target = modal ? null : _focusedTarget;
+    final a = switch ((modal, target)) {
+      (true, _) => _worldModalFocusedLabel ?? 'Aceptar',
+      (_, final resolved?) => resolved.primaryActionLabel,
+      _ when library && _libraryDpadFocusActive => 'Elegir',
+      _ when _remoteLaserMode && _remoteLaserHitsTarget =>
+        _hoveredAction ?? 'Elegir',
+      _ when npcId != null && VrHomePlazaTutorial.isGuide(npcId) =>
+        _nativeTalkingNpc?.id == npcId
+            ? VrHomePlazaTutorial.advanceActionLabel(_activeNpcLiveText(npcId))
+            : 'Tutorial',
+      _ when npcId != null =>
+        _nativeTalkingNpc?.id == npcId ? 'Otra idea' : 'Saludar',
+      _ when _focusedSeat != null => 'Sentarse',
+      _ when _hoveredAction != null => _hoveredAction!,
+      _ when library => 'Elegir',
+      _ when _hoveredPedestal != null => 'Abrir',
+      _ when _hoveredWaypoint != null => 'Ir allí',
+      _ when _insideActionRoom => 'Entrar',
+      _ when _seatedSeat != null => '—',
+      _ => 'Turbo',
+    };
+    final host = _bindings.hostControllerCaptions?.call();
+    final captions = (
+      a: host?.a ?? a,
+      b: host?.b ?? _backAction(libraryInFront: library).caption,
+      x:
+          host?.x ??
+          (voiceNpcId != null
+              ? _npcVoiceAction(voiceNpcId).caption
+              : (!modal && library ? 'Categoría' : '—')),
+      y: host?.y ?? (npcId != null ? 'Otra idea' : 'Menú'),
+      l: host?.l ?? '—',
+      r: host?.r ?? '—',
+    );
+    if (onFrame && captions == _lastControllerCaptions) return;
+    if (!initial && !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _lastControllerCaptions = captions;
     _remoteController.requestControllerMode(
       RemoteControllerMode.joystick,
-      actions: _hasWorldModal
-          ? _modalControllerActions
-          : (_focusedNpcId != null
-                ? _npcFocusControllerActions
-                : _navigationControllerActions),
+      actions: {
+        'A': captions.a,
+        'B': captions.b,
+        'X': captions.x,
+        'Y': captions.y,
+        'L': captions.l,
+        'R': captions.r,
+      },
       horizontalLook: true,
     );
   }
@@ -1352,6 +1455,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _assistantChanges?.addListener(_assistantStateChanged);
     _npcChanges = _bindings.npcChanges;
     _npcChanges?.addListener(_npcStateChanged);
+    _syncNpcMicrophone();
     if (!initial) _locomotion.suspendSmoothLocomotion();
     final guidance = _bindings.guidance;
     if (guidance != null) {
@@ -1566,14 +1670,25 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             _summonOrToggleMainMenu(toggleIfAlreadyHere: true);
           }
         }
-        // X = When focused on an NPC -> read/mute their floating speech/thought
-        // bubble aloud with TTS!
-        if (state.btnX && !_remoteXDown && !lrChord && !state.btnL && !state.btnR) {
-          final focusedNpc = _hasWorldModal ? null : _findNativeFocusedNpc();
-          if (focusedNpc != null) {
-            _triggerNativeNpcBubbleAction(focusedNpc, 'tts');
-          } else if (!_hasWorldModal && _isLibraryInFrontOfViewer()) {
-            _cycleLibraryCategory(-1);
+        // The active microphone keeps X even when the player looks away.
+        if (!_hasWorldModal &&
+            state.btnX &&
+            !_remoteXDown &&
+            !lrChord &&
+            !state.btnL &&
+            !state.btnR) {
+          if (_npcWithMicrophone != null) {
+            _finishNpcMicrophone();
+          } else {
+            final focusedNpc = _findNativeFocusedNpc();
+            if (focusedNpc != null) {
+              final command = _npcVoiceAction(focusedNpc.id).command;
+              if (command != null) {
+                _triggerNativeNpcBubbleAction(focusedNpc, command);
+              }
+            } else if (_isLibraryInFrontOfViewer()) {
+              _cycleLibraryCategory(-1);
+            }
           }
         }
         if (!_hasWorldModal && state.btnZR && !_remoteJumpDown && !lrChord) {
@@ -1968,46 +2083,70 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (notifyHost) _bindings.onRoomClosed?.call();
   }
 
+  FloorWaypoint? _waypointForNode(Node? node) {
+    if (node == null) return null;
+    for (final wp in _worldBuilder.waypoints) {
+      if (node.name.contains(wp.id)) return wp;
+    }
+    return null;
+  }
+
+  PortalPedestal? _pedestalForNode(Node? node) {
+    if (node == null) return null;
+    for (final p in _worldBuilder.pedestals) {
+      if (node.name.contains(p.demoId)) return p;
+    }
+    return null;
+  }
+
+  double? _estimatedDistanceToHoveredTarget({
+    required VrHomeEcosystemRoom? room,
+    required HomeExhibit? exhibit,
+    required PortalPedestal? pedestal,
+    required FloorWaypoint? waypoint,
+    required bool isLibrary,
+  }) {
+    final eye = _rig.eyeCenter;
+    if (exhibit != null) {
+      final dx = exhibit.x - eye.x;
+      final dz = exhibit.z - eye.z;
+      return math.sqrt(dx * dx + dz * dz);
+    }
+    if (pedestal != null) return eye.distanceTo(pedestal.position);
+    if (waypoint != null) return eye.distanceTo(waypoint.position);
+    if (room != null) {
+      for (final p in _worldBuilder.ecosystemLayout.portals) {
+        if (p.room.id == room.id) {
+          final dx = p.terminalX - eye.x;
+          final dz = p.terminalZ - eye.z;
+          return math.sqrt(dx * dx + dz * dz);
+        }
+      }
+    }
+    if (isLibrary && _library != null) {
+      return eye.distanceTo(_library!.worldPosition);
+    }
+    return null;
+  }
+
   void _handleRemoteTrigger() {
     if (!_hudHidden && !_isRemoteConnected) return;
     if (_hasWorldModal) {
       _activateWorldModalFocused();
       return;
     }
-    // First prefer the exact interactive target under head gaze, unless a
-    // background exhibit/portal lies behind the visible Library window's gap.
     final hit = _scene.raycast(
       vm.Ray.originDirection(_rig.eyeCenter, _rig.forward),
       where: _homeRaycastCandidate,
     );
     final library = _library;
     final libraryInFront = library != null && _isLibraryInFrontOfViewer();
-    if (_libraryDpadFocusActive && libraryInFront) {
-      _bindings.onSound?.call(VrHomeSound.open);
-      library.activateFocused();
-      return;
-    }
-    final focusedNpc = _bindings.onNpcAction == null
-        ? null
-        : _worldBuilder.findFocusedVisitor(
-            _rig.eyeCenter,
-            _rig.forward,
-            maxDistance: 3.8,
-            minForwardDot: 0.68,
-          );
-    final npcDist = focusedNpc == null
-        ? double.infinity
-        : math.sqrt(
-            math.pow(focusedNpc.x - _rig.eyeCenter.x, 2) +
-                math.pow(focusedNpc.z - _rig.eyeCenter.z, 2),
-          );
-    if (focusedNpc != null &&
-        (hit == null ||
-            (_worldBuilder.blocksPointer(hit.node) && npcDist < hit.distance) ||
-            (!libraryInFront && npcDist + 0.30 < hit.distance))) {
-      _engageNativeNpcBubble(focusedNpc);
-      return;
-    }
+    final libraryDist = library == null
+        ? 4.5
+        : _rig.eyeCenter.distanceTo(library.worldPosition);
+
+    Node? interactiveHitNode;
+    double? interactiveHitDist;
     if (hit != null && !_worldBuilder.blocksPointer(hit.node)) {
       final occludedByLibrary =
           libraryInFront &&
@@ -2018,33 +2157,76 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             maxDistance: hit.distance,
           );
       if (!occludedByLibrary) {
-        _onSelect(hit.node);
-        return;
+        interactiveHitNode = hit.node;
+        interactiveHitDist = hit.distance;
       }
     }
-    // When facing the Library panel (for example when un-reticled head gaze
-    // rests on a card frame, gap, title or panel background), A activates the
-    // highlighted card/action without ever opening a stale card after walking away.
-    if (libraryInFront) {
-      _bindings.onSound?.call(VrHomeSound.open);
-      library.activateFocused();
-      return;
-    }
-    if (focusedNpc != null) {
-      _engageNativeNpcBubble(focusedNpc);
-      return;
-    }
-    final seat = _focusedSeat ?? _findFocusedSeat();
-    if (seat != null && _seatedSeat == null) {
-      _sitOnSeat(seat);
-      return;
-    }
-    // When standing inside any experience space/room, pressing A enters its
-    // experience directly without needing pixel-precise aim at the terminal.
+
+    final focusedNpc = _findNativeFocusedNpc();
+    final npcDist = focusedNpc == null
+        ? null
+        : math.sqrt(
+            math.pow(focusedNpc.x - _rig.eyeCenter.x, 2) +
+                math.pow(focusedNpc.z - _rig.eyeCenter.z, 2),
+          );
+    final seatHit = _findFocusedSeatWithDistance();
     final currentSpace = _ecosystemRoomForCurrentSpace();
-    if (currentSpace != null) {
-      _bindings.onSound?.call(VrHomeSound.open);
-      unawaited(_enterRoomSpaceDirectly(currentSpace));
+
+    final target = HomeWorldInteractionResolver.resolve(
+      seatedSeat: _seatedSeat,
+      focusedSeat: seatHit?.seat,
+      focusedSeatDistance: seatHit?.distance,
+      focusedNpcId: focusedNpc?.id,
+      focusedNpcName: focusedNpc?.displayName,
+      focusedNpcDistance: npcDist,
+      npcCurrentlyTalking:
+          focusedNpc != null && _nativeTalkingNpc?.id == focusedNpc.id,
+      npcLiveText: focusedNpc == null ? null : _activeNpcLiveText(focusedNpc.id),
+      npcVoiceCaption:
+          focusedNpc == null ? null : _npcVoiceAction(focusedNpc.id).caption,
+      libraryInFront: libraryInFront,
+      libraryDpadFocusActive: _libraryDpadFocusActive,
+      libraryDistanceMeters: libraryDist,
+      hitNode: interactiveHitNode,
+      hitDistance: interactiveHitDist,
+      hitIsLibrary:
+          interactiveHitNode != null && library?.owns(interactiveHitNode) == true,
+      hitExhibit: _worldBuilder.exhibitFor(interactiveHitNode),
+      hitPedestal: _pedestalForNode(interactiveHitNode),
+      hitRoom: _worldBuilder.roomFor(interactiveHitNode),
+      hitWaypoint: _waypointForNode(interactiveHitNode),
+      insideActionRoom: currentSpace,
+    );
+    if (target == null) return;
+
+    switch (target.kind) {
+      case HomeInteractiveObjectKind.seat:
+        if (!target.seated && target.seat != null) {
+          _sitOnSeat(target.seat!);
+        }
+      case HomeInteractiveObjectKind.visitorNpc:
+        if (focusedNpc != null) {
+          _engageNativeNpcBubble(focusedNpc);
+        }
+      case HomeInteractiveObjectKind.library:
+        if (target.hitNode != null && library?.owns(target.hitNode!) == true) {
+          _onSelect(target.hitNode!);
+        } else if (library != null) {
+          _bindings.onSound?.call(VrHomeSound.open);
+          library.activateFocused();
+        }
+      case HomeInteractiveObjectKind.exhibit:
+      case HomeInteractiveObjectKind.waypoint:
+        if (target.hitNode != null) {
+          _onSelect(target.hitNode!);
+        }
+      case HomeInteractiveObjectKind.portalRoom:
+        if (target.hitNode != null) {
+          _onSelect(target.hitNode!);
+        } else if (target.room != null) {
+          _bindings.onSound?.call(VrHomeSound.open);
+          unawaited(_enterRoomSpaceDirectly(target.room!));
+        }
     }
   }
 
@@ -2310,6 +2492,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _assistantRefreshTimer?.cancel();
     _assistantSession++;
     _npcChanges?.removeListener(_npcStateChanged);
+    _npcMicrophone.dispose();
     _contextualActionPrompt.dispose();
     _npcRefreshTimer?.cancel();
     _npcSession++;
@@ -2559,50 +2742,104 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _rememberWalkablePosition();
 
     // 2. Static rooms and world-locked UI feedback.
+    if (_npcChanges == null) _syncNpcMicrophone();
     final focusedNpcNow = (!_hasWorldModal && _bindings.onNpcAction != null)
         ? _findNativeFocusedNpc()
         : null;
     final nextFocusedNpcId = focusedNpcNow?.id;
     if (nextFocusedNpcId != _focusedNpcId) {
       _focusedNpcId = nextFocusedNpcId;
-      _syncControllerActions();
       if (focusedNpcNow != null && mounted) {
         final hint =
-            '${focusedNpcNow.displayName} · X: Escuchar (Voz) · Y: Charlar · L: WordSphere';
+            '${focusedNpcNow.displayName} · X: ${_npcVoiceAction(focusedNpcNow.id).caption} · Y: Otra idea';
         if (_statusMessage != hint) {
           setState(() => _statusMessage = hint);
         }
       }
     }
-    // Lightweight contextual action prompt (Apple visionOS / Switch style):
-    // updates a dedicated ValueNotifier with zero full-widget rebuilds.
-    _focusedSeat = !_hasWorldModal ? _findFocusedSeat() : null;
-    String? nextPrompt;
-    if (!_hasWorldModal && _hudHidden) {
-      if (_seatedSeat != null) {
-        nextPrompt = 'B · Levantarse · ${_seatedSeat!.label}';
-      } else if (focusedNpcNow != null) {
-        nextPrompt = 'X Voz · Y Charlar · ${focusedNpcNow.displayName}';
-      } else if (_hoveredPedestal != null) {
-        nextPrompt = 'A · Abrir ${_hoveredPedestal!.title}';
-      } else if (_focusedSeat != null) {
-        nextPrompt = 'A · Sentarse · ${_focusedSeat!.label}';
-      } else {
-        final activeRoom = _walkSpace.roomAt(_rig.eyeCenter.x, _rig.eyeCenter.z);
-        if (activeRoom != null &&
-            _expandedEcosystemRooms.any((r) => r.id == activeRoom.id)) {
-          nextPrompt = 'A · Entrar a ${activeRoom.title}';
-        } else if (_hoveredWaypoint != null) {
-          nextPrompt = 'A · Ir a ${_hoveredWaypoint!.name}';
-        }
-      }
+    // Continuous object-type & interaction detection (shared by button A,
+    // bottom contextual pill, and primary-action dispatch).
+    final focusedSeatHit = !_hasWorldModal
+        ? _findFocusedSeatWithDistance()
+        : null;
+    _focusedSeat = focusedSeatHit?.seat;
+    _focusedSeatDistance = focusedSeatHit?.distance;
+    final activeRoom = _walkSpace.roomAt(_rig.eyeCenter.x, _rig.eyeCenter.z);
+    if (_controllerRoomId != activeRoom?.id) {
+      _controllerRoomId = activeRoom?.id;
+      _insideActionRoom =
+          activeRoom != null &&
+          _worldBuilder.ecosystemLayout.portals.any(
+            (p) => p.room.id == activeRoom.id,
+          );
     }
+    final insideRoom = _insideActionRoom
+        ? _ecosystemRoomForCurrentSpace()
+        : null;
+    final focusedNpcDist = focusedNpcNow == null
+        ? null
+        : math.sqrt(
+            math.pow(focusedNpcNow.x - _rig.eyeCenter.x, 2) +
+                math.pow(focusedNpcNow.z - _rig.eyeCenter.z, 2),
+          );
+    final library = _library;
+    final libraryInFront =
+        !_libraryHiddenByUser && _isLibraryInFrontOfViewer();
+    final libraryDist = library == null
+        ? 4.5
+        : _rig.eyeCenter.distanceTo(library.worldPosition);
+    final hoveredNode = _hoveredNode;
+    final hoveredDist =
+        _estimatedDistanceToHoveredTarget(
+          room: _hoveredRoom,
+          exhibit: _hoveredExhibit,
+          pedestal: _hoveredPedestal,
+          waypoint: _hoveredWaypoint,
+          isLibrary: _hoveredLibrary,
+        ) ??
+        _hoveredHitDistance;
+    _focusedTarget = _hasWorldModal
+        ? null
+        : HomeWorldInteractionResolver.resolve(
+            seatedSeat: _seatedSeat,
+            focusedSeat: _focusedSeat,
+            focusedSeatDistance: _focusedSeatDistance,
+            focusedNpcId: focusedNpcNow?.id,
+            focusedNpcName: focusedNpcNow?.displayName,
+            focusedNpcDistance: focusedNpcDist,
+            npcCurrentlyTalking:
+                focusedNpcNow != null &&
+                _nativeTalkingNpc?.id == focusedNpcNow.id,
+            npcLiveText: focusedNpcNow == null
+                ? null
+                : _activeNpcLiveText(focusedNpcNow.id),
+            npcVoiceCaption: focusedNpcNow == null
+                ? null
+                : _npcVoiceAction(focusedNpcNow.id).caption,
+            libraryInFront: libraryInFront,
+            libraryDpadFocusActive: _libraryDpadFocusActive,
+            libraryDistanceMeters: libraryDist,
+            remoteLaserOwnsTarget: _remoteLaserMode && _remoteLaserHitsTarget,
+            hoveredLaserAction: _hoveredAction,
+            hitNode: hoveredNode,
+            hitDistance: hoveredDist,
+            hitIsLibrary: _hoveredLibrary,
+            hitExhibit: _hoveredExhibit,
+            hitPedestal: _hoveredPedestal,
+            hitRoom: _hoveredRoom,
+            hitWaypoint: _hoveredWaypoint,
+            insideActionRoom: insideRoom,
+          );
+    final nextPrompt = (!_hasWorldModal && _hudHidden)
+        ? _focusedTarget?.contextualPrompt
+        : null;
+    _syncControllerActions(onFrame: true);
     if (_contextualActionPrompt.value != nextPrompt) {
       _contextualActionPrompt.value = nextPrompt;
     }
     // Release native talking lock gracefully if the player walks away (> 5.6m).
     final nativeTalking = _nativeTalkingNpc;
-    if (nativeTalking != null && !_npcOpen) {
+    if (nativeTalking != null && !_npcOpen && _npcWithMicrophone == null) {
       final dx = nativeTalking.position.x - _rig.eyeCenter.x;
       final dz = nativeTalking.position.z - _rig.eyeCenter.z;
       if (dx * dx + dz * dz > 5.6 * 5.6 &&
@@ -2612,10 +2849,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       }
     }
     final activeNpcId = _nativeTalkingNpc?.id ?? _activeNpc?.id;
-    final activeNpcText = activeNpcId == null
-        ? null
-        : (_bindings.npcLatestBark?.call(activeNpcId) ??
-              _bindings.npcText?.call());
+    final activeNpcText = _activeNpcLiveText(activeNpcId);
     _worldBuilder.tick(
       _time,
       eyePosition: _rig.eyeCenter,
@@ -2733,6 +2967,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (_remoteLaserHitsTarget != (interactiveNode != null)) {
         setState(() => _remoteLaserHitsTarget = interactiveNode != null);
       }
+      _hoveredAction = interactiveNode == null
+          ? null
+          : _worldBuilder.roomFor(interactiveNode) != null
+          ? 'Entrar'
+          : _worldBuilder.exhibitFor(interactiveNode) != null
+          ? 'Abrir'
+          : 'Elegir';
       if (interactiveNode != null) {
         _library?.hover(interactiveNode);
         final room = _worldBuilder.roomFor(interactiveNode);
@@ -2899,21 +3140,52 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       return;
     }
     final room = _worldBuilder.roomFor(node);
+    final exhibit = _worldBuilder.exhibitFor(node);
+    final isLibraryNode = node != null && _library?.owns(node) == true;
+    final waypoint = _waypointForNode(node);
+    final pedestal = _pedestalForNode(node);
+    _hoveredNode = node;
+    _hoveredHitDistance = _estimatedDistanceToHoveredTarget(
+      room: room,
+      exhibit: exhibit,
+      pedestal: pedestal,
+      waypoint: waypoint,
+      isLibrary: isLibraryNode,
+    );
+    _hoveredRoom = room;
+    _hoveredExhibit = exhibit;
+    _hoveredLibrary = isLibraryNode;
+    _hoveredWaypoint = waypoint;
+    _hoveredPedestal = pedestal;
+    _hoveredAction = room != null
+        ? 'Entrar'
+        : (exhibit != null || pedestal != null)
+        ? 'Abrir'
+        : waypoint != null
+        ? 'Ir allí'
+        : isLibraryNode
+        ? 'Elegir'
+        : null;
     if (room != null) {
       _library?.hover(null);
       _announceRoom(room);
       return;
     }
     if (_library != null) {
-      if (node != null && _library!.owns(node)) {
+      if (isLibraryNode) {
         _libraryDpadFocusActive = false;
         _library!.hover(node);
       } else if (!_libraryDpadFocusActive) {
         _library!.hover(node);
       }
-      final exhibit = _worldBuilder.exhibitFor(node);
       if (exhibit != null) {
         final message = '${exhibit.title} · A: abrir experiencia';
+        if (_statusMessage != message) setState(() => _statusMessage = message);
+      } else if (waypoint != null) {
+        final message = 'Saltar a: ${waypoint.name} · A: ir allí';
+        if (_statusMessage != message) setState(() => _statusMessage = message);
+      } else if (pedestal != null) {
+        final message = '${pedestal.title} · A: abrir experiencia';
         if (_statusMessage != message) setState(() => _statusMessage = message);
       }
       return;
@@ -3729,16 +4001,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   }
 
   VrHomeNpcDescriptor _descriptorForVisitor(HomePlazaVisitorState v) =>
-      VrHomeNpcDescriptor(
-        id: v.id,
-        displayName: v.displayName,
-        role: v.role,
-        speciesName: v.appearance.species.name,
-        ambientComment: v.ambientComment,
-        position: vm.Vector3(v.x, 0, v.z),
-        nearestRoomTitle: v.nearestRoomTitle,
-        plazaBanner: _bindings.plazaBannerText,
-      );
+      VrHomeNpcDescriptor.fromVisitor(v, plazaBanner: _bindings.plazaBannerText);
 
   Map<String, Object?> _npcSpatialContext(String action, VrHomeNpcDescriptor npc) =>
       vrHomeAssistantContext(
@@ -3773,7 +4036,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (_isEnteringDemo || _isDemoActive || _locomotion.isJumping) return;
     final alreadyTalking = _nativeTalkingNpc?.id == visitor.id;
     if (alreadyTalking) {
-      _cycleNativeNpcReply(visitor);
+      if (VrHomePlazaTutorial.isGuide(visitor.id)) {
+        _triggerNativeNpcBubbleAction(visitor, 'tutorial_next');
+      } else {
+        _cycleNativeNpcReply(visitor);
+      }
       return;
     }
     _triggerNativeNpcBubbleAction(visitor, 'open');
@@ -3790,24 +4057,49 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     HomePlazaVisitorState visitor,
     String action,
   ) {
+    if (_npcWithMicrophone != null) return;
+    _dispatchNativeNpcBubbleAction(_descriptorForVisitor(visitor), action);
+  }
+
+  VrHomeNpcDescriptor? get _npcWithMicrophone =>
+      _npcMicrophone.value == VrHomeNpcMicrophoneState.idle
+      ? null
+      : _nativeTalkingNpc;
+
+  void _syncNpcMicrophone() {
+    _npcMicrophone.value = _nativeTalkingNpc == null
+        ? VrHomeNpcMicrophoneState.idle
+        : _bindings.npcMicrophoneState;
+  }
+
+  void _finishNpcMicrophone() {
+    final owner = _npcWithMicrophone;
+    if (owner != null &&
+        _bindings.npcMicrophoneState == VrHomeNpcMicrophoneState.listening) {
+      _dispatchNativeNpcBubbleAction(owner, 'listen');
+    }
+  }
+
+  void _dispatchNativeNpcBubbleAction(VrHomeNpcDescriptor npc, String action) {
     final callback = _bindings.onNpcAction;
     if (callback == null || !mounted) return;
-    final npc = _descriptorForVisitor(visitor);
     _nativeTalkingNpc = npc;
     _npcSession++;
     final session = _npcSession;
-    _worldBuilder.setVisitorTalking(visitor.id);
+    _worldBuilder.setVisitorTalking(npc.id);
     _bindings.onSound?.call(VrHomeSound.hover);
     HapticFeedback.selectionClick();
     setState(() {
       _statusMessage = action == 'tts'
           ? '🔊 ${npc.displayName} · Voz (TTS) · X para callar'
-          : '💬 ${npc.displayName} · X: Escuchar · Y: Otra idea · L: WordSphere';
+          : action == 'listen'
+          ? '${npc.displayName} · Conversación por voz'
+          : '💬 ${npc.displayName} · Y: Otra idea';
     });
     unawaited(
       callback(action, npc, _npcSpatialContext(action, npc)).then((_) {
         if (!mounted || session != _npcSession) return;
-        _syncNativeNpcBubbleFromBindings();
+        _npcStateChanged();
       }).catchError((Object _) {}),
     );
   }
@@ -3828,6 +4120,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   void _npcStateChanged() {
     if (!mounted) return;
+    final previousMicState = _npcMicrophone.value;
+    _syncNpcMicrophone();
+    if (_npcMicrophone.value != previousMicState) {
+      _syncControllerActions(onFrame: true);
+    }
     _syncNativeNpcBubbleFromBindings();
     if (!_npcOpen) return;
     _npcRefreshTimer ??= Timer(const Duration(milliseconds: 160), () {
@@ -4061,53 +4358,59 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                 _bindings.statusOverlayBuilder!(context),
 
               // 2b. Discreet visionOS / Switch-style contextual action pill.
-              if (_homeSurfaceActive && _hudHidden && !_hasWorldModal)
-                IgnorePointer(
-                  child: ValueListenableBuilder<String?>(
-                    valueListenable: _contextualActionPrompt,
-                    builder: (context, prompt, _) {
-                      if (prompt == null || prompt.isEmpty) {
-                        return const SizedBox.shrink();
-                      }
-                      return StereoHudOverlay(
-                        alignment: Alignment.bottomCenter,
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: Container(
-                          key: const ValueKey('vr_contextual_action_pill'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xCC091224),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: widget.theme.accent.withValues(alpha: 0.72),
-                              width: 1.15,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x66000000),
-                                blurRadius: 12,
-                              ),
-                            ],
-                          ),
-                          child: Text(
-                            prompt,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFFF8FAFC),
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                              decoration: TextDecoration.none,
-                            ),
+              if (_homeSurfaceActive && !_hasWorldModal)
+                VrHomeNpcMicrophoneHud(
+                  state: _npcMicrophone,
+                  onFinish: _finishNpcMicrophone,
+                  idleChild: !_hudHidden
+                      ? const SizedBox.shrink()
+                      : IgnorePointer(
+                          child: ValueListenableBuilder<String?>(
+                            valueListenable: _contextualActionPrompt,
+                            builder: (context, prompt, _) {
+                              if (prompt == null || prompt.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return StereoHudOverlay(
+                                alignment: Alignment.bottomCenter,
+                                padding: const EdgeInsets.only(bottom: 14),
+                                child: Container(
+                                  key: const ValueKey('vr_contextual_action_pill'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xCC091224),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: widget.theme.accent.withValues(alpha: 0.72),
+                                      width: 1.15,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x66000000),
+                                        blurRadius: 12,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Text(
+                                    prompt,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFFF8FAFC),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.2,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
-                      );
-                    },
-                  ),
                 ),
 
               if (_homeSurfaceActive &&

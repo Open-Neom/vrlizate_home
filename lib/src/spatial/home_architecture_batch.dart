@@ -459,6 +459,12 @@ class _ElevationSurfaceMeshBuilder {
   final bool baked;
   final bool contactAo;
   final List<double> _baseColor;
+  // Slate against travertine, pale limestone against the midnight floor.
+  late final List<double> _landingColor =
+      _baseColor[0] * .2126 + _baseColor[1] * .7152 + _baseColor[2] * .0722 >
+          .30
+      ? const [.065, .105, .12, 1.0]
+      : const [.78, .70, .51, 1.0];
 
   final positions = <double>[];
   final normals = <double>[];
@@ -470,13 +476,12 @@ class _ElevationSurfaceMeshBuilder {
   static const int _radialAngles = 32;
   static const int _radialRings = 6;
 
-  int _vertex(List<double> world, List<double> normal) {
+  int _vertex(List<double> world, List<double> normal, {bool landing = false}) {
     final index = positions.length ~/ 3;
     positions.addAll(world);
     normals.addAll(normal);
-    final base = baked
-        ? _ArchitectureMeshBuilder._bakeColor(_baseColor, normal)
-        : _baseColor;
+    final color = landing ? _landingColor : _baseColor;
+    final base = baked ? _ArchitectureMeshBuilder._bakeColor(color, normal) : color;
     var ao = 1.0;
     if (contactAo) {
       // Subtle floor-crease darkening on skirt bottoms and radial edges near y = 0.
@@ -590,6 +595,9 @@ class _ElevationSurfaceMeshBuilder {
 
     final topA = <int>[];
     final topB = <int>[];
+    // Duplicate only the two inner color seams so the stone inlay has a
+    // crisp edge. Each original span still has exactly two top triangles.
+    final landingSeams = <int, (int, int)>{};
     final slicePointsA = <List<double>>[];
     final slicePointsB = <List<double>>[];
     for (var i = 0; i <= _rampSegments; i++) {
@@ -613,13 +621,24 @@ class _ElevationSurfaceMeshBuilder {
       }
       slicePointsA.add(pA);
       slicePointsB.add(pB);
-      topA.add(_vertex(pA, n));
-      topB.add(_vertex(pB, n));
+      final terminal = r.markLandings && (i == 0 || i == _rampSegments);
+      topA.add(_vertex(pA, n, landing: terminal));
+      topB.add(_vertex(pB, n, landing: terminal));
+      if (r.markLandings && (i == 1 || i == _rampSegments - 1)) {
+        landingSeams[i] = (
+          _vertex(pA, n, landing: true),
+          _vertex(pB, n, landing: true),
+        );
+      }
     }
 
     for (var i = 0; i < _rampSegments; i++) {
-      _triangle(topA[i], topB[i], topB[i + 1]);
-      _triangle(topA[i], topB[i + 1], topA[i + 1]);
+      final from = i == _rampSegments - 1 ? landingSeams[i] : null;
+      final to = i == 0 ? landingSeams[i + 1] : null;
+      final a0Top = from?.$1 ?? topA[i], b0Top = from?.$2 ?? topB[i];
+      final a1Top = to?.$1 ?? topA[i + 1], b1Top = to?.$2 ?? topB[i + 1];
+      _triangle(a0Top, b0Top, b1Top);
+      _triangle(a0Top, b1Top, a1Top);
 
       // Lateral skirts descending smoothly to y = 0.
       final a0 = slicePointsA[i], a1 = slicePointsA[i + 1];

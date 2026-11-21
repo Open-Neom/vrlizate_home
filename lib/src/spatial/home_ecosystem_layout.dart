@@ -609,6 +609,9 @@ class HomeEcosystemLayout {
           lookAtZ: firstRowZ - rowPitch / 2,
           standUpX: side * 7.95,
           standUpZ: firstRowZ - rowPitch / 2,
+          seatedEyeOffset: 1.18,
+          width: 0.90,
+          depth: 2.15,
         ),
     ];
     return HomeEcosystemLayout._(
@@ -2023,21 +2026,74 @@ class HomeEcosystemLayout {
       HomeLobbyShape.cylinder,
       true,
     );
-    // Overhead Cupola Crown Ring above the Central Crossroads (0, 36.0),
-    // structurally supported by 4 diagonal fluted travertine colonnade piers
-    // placed cleanly outside all 5 N-S and 3 E-W grand sprint avenues.
-    pBox(
-      'cruciform_dome_ring',
-      0,
-      8.1,
-      cruciformCenterZ,
-      21.4,
-      .38,
-      21.4,
-      HomeLobbyFinish.oak,
-      0xFFC9A66B,
-      HomeLobbyShape.cylinder,
-    );
+    // Open-sky hollow architectural oculus frame above the Central Crossroads
+    // (0, 36.0), resting directly atop the 4 fluted travertine column capitals
+    // at (±9.4, 28.2) & (±9.4, 43.8). Leaves a wide 17.6 m × 11.2 m central
+    // sky opening so the real physical HDR sky floods the Rotonda cleanly.
+    for (final sz in const [-1.0, 1.0]) {
+      final bz = cruciformCenterZ + sz * 7.8;
+      pBox(
+        'cruciform_oculus_beam_ns_$sz',
+        0,
+        8.15,
+        bz,
+        19.6,
+        .42,
+        .72,
+        HomeLobbyFinish.oak,
+        0xFFC9A66B,
+        HomeLobbyShape.beveledBox,
+      );
+      pBox(
+        'cruciform_oculus_trim_ns_$sz',
+        0,
+        7.92,
+        bz,
+        19.7,
+        .08,
+        .80,
+        HomeLobbyFinish.trim,
+        0xFFB8996B,
+      );
+      // Outer marginal pergola rafter framing the wide-open central sky oculus.
+      pBox(
+        'cruciform_oculus_rafter_$sz',
+        0,
+        8.08,
+        cruciformCenterZ + sz * 5.8,
+        18.2,
+        .22,
+        .26,
+        HomeLobbyFinish.oak,
+        0xFFB89062,
+      );
+    }
+    for (final sx in const [-1.0, 1.0]) {
+      final bx = sx * 9.4;
+      pBox(
+        'cruciform_oculus_beam_ew_$sx',
+        bx,
+        8.15,
+        cruciformCenterZ,
+        .72,
+        .42,
+        16.4,
+        HomeLobbyFinish.oak,
+        0xFFC9A66B,
+        HomeLobbyShape.beveledBox,
+      );
+      pBox(
+        'cruciform_oculus_trim_ew_$sx',
+        bx,
+        7.92,
+        cruciformCenterZ,
+        .80,
+        .08,
+        16.5,
+        HomeLobbyFinish.trim,
+        0xFFB8996B,
+      );
+    }
     for (final sx in const [-1.0, 1.0]) {
       for (final sz in const [-1.0, 1.0]) {
         final cx = sx * 9.4;
@@ -2101,10 +2157,10 @@ class HomeEcosystemLayout {
       pBox(
         'water_court_bench_back_$side',
         bx + side * .31,
-        .84,
+        .68,
         17.5,
         .12,
-        .70,
+        .40,
         2.60,
         HomeLobbyFinish.oak,
         0xFFAF8A62,
@@ -2178,10 +2234,10 @@ class HomeEcosystemLayout {
       pBox(
         'belvedere_bench_back_$side',
         bx + side * .31,
-        belvedereY + .82,
+        belvedereY + .68,
         56.8,
         .12,
-        .68,
+        .40,
         3.0,
         HomeLobbyFinish.oak,
         0xFFB58E60,
@@ -2530,6 +2586,7 @@ class HomeEcosystemLayout {
       ),
       HomeWalkableElevation.ramp(
         id: 'belvedere_ramp_north',
+        markLandings: true,
         minX: -8.4,
         maxX: 8.4,
         minZ: 47.2,
@@ -2540,6 +2597,7 @@ class HomeEcosystemLayout {
       ),
       HomeWalkableElevation.ramp(
         id: 'belvedere_ramp_south',
+        markLandings: true,
         minX: -8.4,
         maxX: 8.4,
         minZ: 60.4,
@@ -2550,6 +2608,7 @@ class HomeEcosystemLayout {
       ),
       HomeWalkableElevation.ramp(
         id: 'belvedere_ramp_west',
+        markLandings: true,
         minX: -11.4,
         maxX: -8.4,
         minZ: 54.4,
@@ -2560,6 +2619,7 @@ class HomeEcosystemLayout {
       ),
       HomeWalkableElevation.ramp(
         id: 'belvedere_ramp_east',
+        markLandings: true,
         minX: 8.4,
         maxX: 11.4,
         minZ: 54.4,
@@ -2574,44 +2634,56 @@ class HomeEcosystemLayout {
       HomeInteractiveSeat(
         id: 'arrival_water_west',
         label: 'Banca del Espejo de Agua (Oeste)',
-        x: -5.55,
+        x: -5.39,
         z: 17.5,
         lookAtX: 0.0,
         lookAtZ: 17.5,
         standUpX: -4.50,
         standUpZ: 17.5,
+        seatedEyeOffset: 1.18,
+        width: 0.90,
+        depth: 2.60,
       ),
       HomeInteractiveSeat(
         id: 'arrival_water_east',
         label: 'Banca del Espejo de Agua (Este)',
-        x: 5.55,
+        x: 5.39,
         z: 17.5,
         lookAtX: 0.0,
         lookAtZ: 17.5,
         standUpX: 4.50,
         standUpZ: 17.5,
+        seatedEyeOffset: 1.18,
+        width: 0.90,
+        depth: 2.60,
       ),
       HomeInteractiveSeat(
         id: 'belvedere_overlook_west',
         label: 'Mirador Belvedere Oeste (+0.95 m)',
-        x: -5.60,
+        x: -5.44,
         z: 56.8,
         lookAtX: 0.0,
         lookAtZ: 36.0,
         standUpX: -4.55,
         standUpZ: 56.8,
         groundY: belvedereY,
+        seatedEyeOffset: 1.18,
+        width: 0.90,
+        depth: 3.00,
       ),
       HomeInteractiveSeat(
         id: 'belvedere_overlook_east',
         label: 'Mirador Belvedere Este (+0.95 m)',
-        x: 5.60,
+        x: 5.44,
         z: 56.8,
         lookAtX: 0.0,
         lookAtZ: 36.0,
         standUpX: 4.55,
         standUpZ: 56.8,
         groundY: belvedereY,
+        seatedEyeOffset: 1.18,
+        width: 0.90,
+        depth: 3.00,
       ),
     ];
 
@@ -2640,7 +2712,172 @@ class HomeEcosystemLayout {
        worldObjects = List.unmodifiable(worldObjects),
        waypoints = List.unmodifiable(waypoints),
        elevations = List.unmodifiable(elevations),
-       seats = List.unmodifiable(seats);
+       seats = List.unmodifiable(
+         _mergeDiscoveredSeats(
+           rooms: rooms,
+           boxes: boxes,
+           portals: portals,
+           elevations: elevations,
+           curated: seats,
+         ),
+       );
+
+  /// Enriches [curated] panoramic benches with every authored bench, lounge
+  /// sofa and cinema seat present in [boxes] (including the main arrival Lobby
+  /// bench `bench_seat`, boulevard garden benches, Social room sofas and Cinema
+  /// seats), validating a walkable stand-up coordinate for each one.
+  static List<HomeInteractiveSeat> _mergeDiscoveredSeats({
+    required Iterable<HomeRoom> rooms,
+    required Iterable<HomeLobbyBox> boxes,
+    required Iterable<HomeEcosystemPortal> portals,
+    required Iterable<HomeWalkableElevation> elevations,
+    required Iterable<HomeInteractiveSeat> curated,
+  }) {
+    final result = <HomeInteractiveSeat>[...curated];
+    final boxList = boxes is List<HomeLobbyBox>
+        ? boxes
+        : boxes.toList(growable: false);
+    final elevationList = elevations is List<HomeWalkableElevation>
+        ? elevations
+        : elevations.toList(growable: false);
+    final portalList = portals is List<HomeEcosystemPortal>
+        ? portals
+        : portals.toList(growable: false);
+    final boxByName = <String, HomeLobbyBox>{
+      for (final b in boxList) b.name: b,
+    };
+
+    HomeWalkSpace? walkSpace;
+    HomeWalkSpace space() => walkSpace ??= HomeWalkSpace(
+      rooms: rooms,
+      boxes: boxList,
+      elevations: elevationList,
+    );
+
+    bool alreadyCovered(double x, double z) {
+      for (final existing in result) {
+        final dx = existing.x - x;
+        final dz = existing.z - z;
+        if (dx * dx + dz * dz < 0.85 * 0.85) return true;
+      }
+      return false;
+    }
+
+    HomeEcosystemPortal? portalForBox(String name) {
+      for (final p in portalList) {
+        if (name.startsWith('ecosystem_${p.room.id}_')) return p;
+      }
+      return null;
+    }
+
+    for (final b in boxList) {
+      final name = b.name;
+      final isLobbyBench = name == 'bench_seat';
+      final isSofa = name.contains('_sofa_seat_');
+      final isBench = name.contains('_bench_seat_');
+      final isCinemaSeat =
+          !isSofa &&
+          !isBench &&
+          !isLobbyBench &&
+          name.contains('_seat_') &&
+          !name.contains('_seat_back_');
+      if (!isLobbyBench && !isSofa && !isBench && !isCinemaSeat) continue;
+      if (alreadyCovered(b.x, b.z)) continue;
+
+      final backName = isLobbyBench
+          ? 'bench_back'
+          : isSofa
+          ? name.replaceFirst('_sofa_seat_', '_sofa_back_')
+          : isBench
+          ? name.replaceFirst('_bench_seat_', '_bench_back_')
+          : name.replaceFirst('_seat_', '_seat_back_');
+      final back = boxByName[backName];
+      final portal = portalForBox(name);
+
+      // Compute horizontal facing unit vector pointing away from the backrest.
+      double dirX = 0.0;
+      double dirZ = 0.0;
+      if (back != null) {
+        dirX = b.x - back.x;
+        dirZ = b.z - back.z;
+      } else if (portal != null) {
+        dirX = portal.standingX - b.x;
+        dirZ = portal.z - b.z;
+      } else {
+        dirX = -b.x;
+        dirZ = -b.z;
+      }
+      final dirLen = math.sqrt(dirX * dirX + dirZ * dirZ);
+      if (dirLen > 1e-4) {
+        dirX /= dirLen;
+        dirZ /= dirLen;
+      } else {
+        dirX = -1.0;
+        dirZ = 0.0;
+      }
+
+      final groundY = HomeWalkSpace.sampleElevations(elevationList, b.x, b.z);
+      final seatX = b.x + dirX * 0.14;
+      final seatZ = b.z + dirZ * 0.14;
+      final lookAtX = seatX + dirX * 4.5;
+      final lookAtZ = seatZ + dirZ * 4.5;
+
+      // Resolve a guaranteed walkable stand-up position right in front (or
+      // alongside for tight cinema rows) of the seat.
+      final frontHalf = (dirX.abs() * b.width + dirZ.abs() * b.depth) * 0.5;
+      final sideHalf = (dirZ.abs() * b.width + dirX.abs() * b.depth) * 0.5;
+      final sideX = -dirZ;
+      final sideZ = dirX;
+      final candidates = <(double, double)>[
+        (b.x + dirX * (frontHalf + 0.55), b.z + dirZ * (frontHalf + 0.55)),
+        (b.x + dirX * (frontHalf + 0.85), b.z + dirZ * (frontHalf + 0.85)),
+        (b.x + sideX * (sideHalf + 0.55), b.z + sideZ * (sideHalf + 0.55)),
+        (b.x - sideX * (sideHalf + 0.55), b.z - sideZ * (sideHalf + 0.55)),
+        if (portal != null) (portal.standingX, portal.z),
+        (0.0, 0.0),
+      ];
+      final ws = space();
+      var standX = candidates.last.$1;
+      var standZ = candidates.last.$2;
+      for (final (cx, cz) in candidates) {
+        if (ws.canStand(cx, cz)) {
+          standX = cx;
+          standZ = cz;
+          break;
+        }
+      }
+
+      final roomTitle = portal?.room.title;
+      final id = isLobbyBench ? 'lobby_gallery_bench' : 'auto_seat_$name';
+      final label = isLobbyBench
+          ? 'Banca de la Galería'
+          : isSofa
+          ? (roomTitle != null ? 'Sofá · $roomTitle' : 'Sofá de la Sala')
+          : isCinemaSeat
+          ? (roomTitle != null ? 'Butaca · $roomTitle' : 'Butaca de Cine')
+          : 'Banca de la Plaza';
+
+      result.add(
+        HomeInteractiveSeat(
+          id: id,
+          label: label,
+          x: seatX,
+          z: seatZ,
+          lookAtX: lookAtX,
+          lookAtZ: lookAtZ,
+          standUpX: standX,
+          standUpZ: standZ,
+          groundY: groundY,
+          seatedEyeOffset: 1.18,
+          width: b.width,
+          depth: b.depth,
+          seatHeight: math.max(0.75, (b.y - groundY) + b.height * 0.5 + 0.35),
+        ),
+      );
+    }
+
+    return result;
+  }
 
   final List<HomeRoom> rooms;
   final List<HomeLobbyBox> boxes;

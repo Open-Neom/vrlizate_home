@@ -11,6 +11,7 @@ import 'package:vrlizate_scene/vrlizate_scene.dart';
 import '../theme/vr_home_theme.dart';
 import 'home_ecosystem_layout.dart';
 import 'home_walk_space.dart';
+import 'vr_home_plaza_tutorial.dart';
 
 /// Pure-CPU kinematic and social state for an ambient plaza visitor so crowd
 /// motion, multi-wing exploration, NPC-to-NPC micro-conversations, storefront
@@ -38,6 +39,7 @@ final class HomePlazaVisitorState {
 
   final String id;
   final VrAvatarAppearance appearance;
+  VrAvatarVoiceGender get voiceGender => appearance.voiceGender;
   final List<vm.Vector3> routePoints;
   final List<double?> storefrontLookYaw;
   final List<String?> routeRoomTitles;
@@ -408,19 +410,19 @@ final class HomePlazaCrowd {
     }
   }
 
-  static const _npcPersonas = <(String name, String role)>[
-    ('Valeria', 'Exploradora VR'),
-    ('Mateo', 'Curador de Mundos'),
-    ('Nexo-7', 'Guía Sintético'),
-    ('Kitsune Sol', 'Viajero Curioso'),
-    ('Sofía', 'Arquitecta Espacial'),
-    ('Axo-Luma', 'Embajador Bio-Digital'),
-    ('Diego', 'Coleccionista Arcade'),
-    ('Brote Jade', 'Botánico Virtual'),
-    ('Órbita-3', 'Cronista Espacial'),
-    ('Camila', 'Crítica de Cine 3D'),
-    ('Prisma', 'Espíritu Lumínico'),
-    ('Emilio', 'Visitante de la Plaza'),
+  static const _npcPersonas = <(String name, String role, VrAvatarVoiceGender voice)>[
+    ('Valeria', 'Exploradora VR', VrAvatarVoiceGender.female),
+    ('Mateo', 'Curador de Mundos', VrAvatarVoiceGender.male),
+    ('Nexo-7', 'Guía Sintético', VrAvatarVoiceGender.system),
+    ('Kitsune Sol', 'Viajero Curioso', VrAvatarVoiceGender.system),
+    ('Sofía', 'Arquitecta Espacial', VrAvatarVoiceGender.female),
+    ('Axo-Luma', 'Embajador Bio-Digital', VrAvatarVoiceGender.system),
+    ('Diego', 'Coleccionista Arcade', VrAvatarVoiceGender.male),
+    ('Brote Jade', 'Botánico Virtual', VrAvatarVoiceGender.system),
+    ('Órbita-3', 'Cronista Espacial', VrAvatarVoiceGender.system),
+    ('Camila', 'Crítica de Cine 3D', VrAvatarVoiceGender.female),
+    ('Prisma', 'Espíritu Lumínico', VrAvatarVoiceGender.system),
+    (VrHomePlazaTutorial.name, 'Guía de VRlizate', VrAvatarVoiceGender.male),
   ];
 
   static String _seedCommentFor({
@@ -735,7 +737,7 @@ final class HomePlazaCrowd {
         final persona = _npcPersonas[i % _npcPersonas.length];
         final visitor = HomePlazaVisitorState(
           id: 'plaza_stroller_$i',
-          appearance: palettes[i % palettes.length],
+          appearance: palettes[i % palettes.length].copyWith(voiceGender: persona.$3),
           routePoints: pts,
           storefrontLookYaw: looks,
           routeRoomTitles: roomNames,
@@ -787,7 +789,7 @@ final class HomePlazaCrowd {
         visitors.add(
           HomePlazaVisitorState(
             id: 'plaza_stroller_$i',
-            appearance: palettes[i % palettes.length],
+            appearance: palettes[i % palettes.length].copyWith(voiceGender: persona.$3),
             routePoints: pts,
             storefrontLookYaw: List<double?>.filled(pts.length, null),
             walkSpeed: 1.08,
@@ -861,7 +863,12 @@ final class HomePlazaCrowd {
             corridorHubs[(p + h) % corridorHubs.length].z + 0.9,
           ),
       ];
-      final tourB = <vm.Vector3>[
+      final idB = 'plaza_social_${p}_b';
+      final isGuide = VrHomePlazaTutorial.isGuide(idB);
+      // Keep the guide in the arrival sightline even after visitors walk away.
+      final tourB = isGuide
+          ? [vm.Vector3(centralHub.x + .65, 0, centralHub.z - 2.7)]
+          : <vm.Vector3>[
         vm.Vector3(x2, 0, z2),
         for (var h = 0; h < math.min(4, corridorHubs.length); h++)
           vm.Vector3(
@@ -877,7 +884,7 @@ final class HomePlazaCrowd {
 
       final npcA = HomePlazaVisitorState(
         id: 'plaza_social_${p}_a',
-        appearance: palettes[baseIdx % palettes.length],
+        appearance: palettes[baseIdx % palettes.length].copyWith(voiceGender: personaA.$3),
         routePoints: tourA,
         storefrontLookYaw: List<double?>.filled(tourA.length, null),
         walkSpeed: 0.92,
@@ -894,22 +901,24 @@ final class HomePlazaCrowd {
         ),
       );
       final npcB = HomePlazaVisitorState(
-        id: 'plaza_social_${p}_b',
-        appearance: palettes[(baseIdx + 1) % palettes.length],
+        id: idB,
+        appearance: palettes[(baseIdx + 1) % palettes.length].copyWith(voiceGender: personaB.$3),
         routePoints: tourB,
         storefrontLookYaw: List<double?>.filled(tourB.length, null),
-        walkSpeed: 0.96,
+        walkSpeed: isGuide ? 0 : 0.96,
         phaseOffset: p * 2.1 + 1.5,
         conversationalist: true,
         partnerYaw: yaw2To1,
         displayName: personaB.$1,
         role: personaB.$2,
         nearestRoomTitle: roomB,
-        ambientComment: _seedCommentFor(
-          index: baseIdx + 1,
-          roomTitle: roomB,
-          plazaBannerText: plazaBannerText,
-        ),
+        ambientComment: isGuide
+            ? VrHomePlazaTutorial.invitation
+            : _seedCommentFor(
+                index: baseIdx + 1,
+                roomTitle: roomB,
+                plazaBannerText: plazaBannerText,
+              ),
       );
       visitors
         ..add(npcA)
@@ -1151,9 +1160,11 @@ final class HomePlazaCrowd {
       ..activeChatLine = identical(speaker, ex.b) ? line : null;
 
     if (!ex.isFarewell) {
-      speaker.ambientComment = line;
-      listener.ambientComment =
-          'Estaba platicando con ${speaker.displayName}: «$line»';
+      if (!VrHomePlazaTutorial.isGuide(speaker.id)) speaker.ambientComment = line;
+      if (!VrHomePlazaTutorial.isGuide(listener.id)) {
+        listener.ambientComment =
+            'Estaba platicando con ${speaker.displayName}: «$line»';
+      }
     }
   }
 
@@ -1238,17 +1249,50 @@ final class HomePlazaCrowd {
           final push = math.min(overlap, 0.42 * dt);
           final nx = dx / dist;
           final nz = dz / dist;
-          if (!a.isChattingWithNpc && !a.greetingPlayer) {
+          if (!a.isChattingWithNpc && !a.greetingPlayer && a.walkSpeed > 0.01) {
             a.x -= nx * push;
             a.z -= nz * push;
           }
-          if (!b.isChattingWithNpc && !b.greetingPlayer) {
+          if (!b.isChattingWithNpc && !b.greetingPlayer && b.walkSpeed > 0.01) {
             b.x += nx * push;
             b.z += nz * push;
           }
         }
       }
     }
+  }
+
+  /// Resolves the contextual footer hint shown at the bottom of a visitor's
+  /// floating speech bubble (`A · Repetir` on VRilio's final guide tip).
+  @visibleForTesting
+  static String? resolveBarkActionHint({
+    required String targetId,
+    required String liveComment,
+    required bool canTalkToVisitors,
+    required bool isOverheardChat,
+    required bool isActiveConversant,
+    required bool speakingTts,
+  }) {
+    if (isOverheardChat) {
+      return canTalkToVisitors
+          ? 'Acércate para unirte · X voz · Y charlar'
+          : null;
+    }
+    if (!canTalkToVisitors) return null;
+    if (isActiveConversant && !speakingTts) {
+      // The live HUD owns microphone, processing and conversation controls.
+      return null;
+    }
+    if (speakingTts && VrHomePlazaTutorial.isGuide(targetId)) {
+      return VrHomePlazaTutorial.speakingBubbleHint(liveComment);
+    }
+    if (speakingTts) {
+      return 'X · 🔇 Callar voz   ·   Y · 💬 Otra idea   ·   L · WordSphere';
+    }
+    if (VrHomePlazaTutorial.isGuide(targetId)) {
+      return 'A · Tutorial   ·   X · Hablar';
+    }
+    return 'A · Saludar   ·   X · Hablar   ·   L · WordSphere';
   }
 
   /// Pure-CPU rasterizer for the floating semi-transparent NPC speech/thought
@@ -1263,6 +1307,7 @@ final class HomePlazaCrowd {
     bool isThought = false,
     bool isSpeakingTts = false,
     bool isBusy = false,
+    bool highContrast = false,
   }) async {
     final badge = isSpeakingTts
         ? '🔊'
@@ -1276,7 +1321,7 @@ final class HomePlazaCrowd {
       fontWeight: FontWeight.w700,
       fontSize: 48,
       paddingPx: 26,
-      maxLines: actionHint == null ? 4 : 5,
+      maxLines: highContrast ? 6 : (actionHint == null ? 4 : 5),
       maxWidthPx: 1120,
     );
     const tailHeight = 26;
@@ -1299,7 +1344,7 @@ final class HomePlazaCrowd {
     final bgR = isThought ? 0x18 : 0x09;
     final bgG = isThought ? 0x10 : 0x14;
     final bgB = isThought ? 0x2E : 0x26;
-    const bgAlpha = 182; // ~71% opacity — crisp readability + native translucency
+    final bgAlpha = highContrast ? 255 : 182;
     const borderPx = 4.0;
     final radius = math.min(
       isThought ? 48.0 : 30.0,
@@ -1509,7 +1554,7 @@ final class HomePlazaCrowd {
         ? '${target.displayName} → ${target.chatPartnerName}'
         : '${target.displayName} · ${target.role}';
     final key =
-        '${target.id}|$header|$liveComment|$canTalkToVisitors|$isOverheardChat|$isThought|$speakingTts|$busy';
+        '${target.id}|$header|$liveComment|$canTalkToVisitors|$isOverheardChat|$isThought|$isActiveConversant|$speakingTts|$busy';
 
     final cached = _barkCache[key];
     if (cached != null) {
@@ -1536,18 +1581,14 @@ final class HomePlazaCrowd {
     final comment = liveComment.length > 168
         ? '${liveComment.substring(0, 167)}…'
         : liveComment;
-    final String? hint;
-    if (isOverheardChat) {
-      hint = canTalkToVisitors ? 'Acércate para unirte · X voz · Y charlar' : null;
-    } else if (!canTalkToVisitors) {
-      hint = null;
-    } else if (busy) {
-      hint = 'Pensando respuesta…';
-    } else if (speakingTts) {
-      hint = 'X · 🔇 Callar voz   ·   Y · 💬 Otra idea   ·   L · WordSphere';
-    } else {
-      hint = 'X · 🔊 Escuchar   ·   Y · 💬 Charlar   ·   L · WordSphere';
-    }
+    final hint = resolveBarkActionHint(
+      targetId: target.id,
+      liveComment: liveComment,
+      canTalkToVisitors: canTalkToVisitors,
+      isOverheardChat: isOverheardChat,
+      isActiveConversant: isActiveConversant,
+      speakingTts: speakingTts,
+    );
     rasterizeBarkBubble(
       header,
       comment,
@@ -1556,6 +1597,7 @@ final class HomePlazaCrowd {
       isThought: isThought,
       isSpeakingTts: speakingTts,
       isBusy: busy,
+      highContrast: VrHomePlazaTutorial.isGuide(target.id),
     ).then((bitmap) {
       _barkPendingKeys.remove(key);
       if (_disposed || !_gpuMounted || epoch != _mountEpoch) return;

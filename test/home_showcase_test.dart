@@ -264,4 +264,40 @@ void main() {
     }
     // These are measured rest/start poses, not a claim about all animated bounds.
   });
+
+  test(
+    'showcase proximity center anchors on actor platform.z rather than portal.z',
+    () {
+      final avatar = VrHomeEcosystemRoom.defaults.singleWhere(
+        (room) => room.purpose == VrHomeRoomPurpose.avatar,
+      );
+      for (final topology in HomePlazaTopology.values) {
+        final layout = HomeEcosystemLayout(
+          VrHomeEcosystemRoom.defaults,
+          topology: topology,
+        );
+        final portal = layout.portals.singleWhere((p) => p.room == avatar);
+        final stage = _part(layout, avatar.id, 'avatar_platform');
+        final center = HomeShowcase.actorCenterFor(stage);
+        expect(center.x, closeTo(stage.x, 1e-5));
+        expect(center.y, closeTo(1.6, 1e-5));
+        expect(center.z, closeTo(stage.z, 1e-5));
+        expect(
+          (stage.z - portal.z).abs(),
+          greaterThanOrEqualTo(2.0 - 1e-5),
+          reason:
+              'Actor platform sits offset from portal.z (2.0 m in boulevard, scaled in distributedCruciform).',
+        );
+        if (topology == HomePlazaTopology.distributedCruciform) {
+          final lobbyEye = vm.Vector3(0, 1.6, 8.0);
+          expect(
+            lobbyEye.distanceTo(center),
+            greaterThan(HomeShowcase.deactivateDistanceMeters),
+            reason:
+                'Avatar showcase stays outside the activation envelope from the arrival lobby.',
+          );
+        }
+      }
+    },
+  );
 }

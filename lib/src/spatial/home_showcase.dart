@@ -23,7 +23,7 @@ final class HomeShowcase extends SceneTickListener {
        _platform = platform,
        _side = portal.side,
        _actorFallback = actorFallback,
-       center = vm.Vector3(platform.x, 1.6, portal.z) {
+       center = actorCenterFor(platform) {
     root.add(actorFallback);
     final stageTopY = platform.y + platform.height / 2;
     final stagePlinth = Node(name: 'showcase_stage_plinth')
@@ -112,7 +112,14 @@ final class HomeShowcase extends SceneTickListener {
   // Bounds, license and reproducible measurements are beside the source GLB.
   static const robotScale = .411402412;
   static const robotFloorOffset = .020304421325820776 * robotScale;
+  static const double activateDistanceMeters = 18.0;
+  static const double deactivateDistanceMeters = 22.0;
   static final _templates = VrGlbTemplateCache(maxEntries: 2);
+
+  /// Proximity center at eye height directly over the actor's stage platform
+  /// (`platform.z`, not `portal.z`, which is offset along the room axis).
+  static vm.Vector3 actorCenterFor(HomeLobbyBox platform) =>
+      vm.Vector3(platform.x, 1.6, platform.z);
 
   /// Drops retained templates on memory pressure; mounted clones keep their
   /// resources. Future Home instances can import the bundled files again.
@@ -267,7 +274,10 @@ final class HomeShowcase extends SceneTickListener {
       _detail = detail;
       _avatar?.setDetail(detail);
     }
-    final near = distance < (_near ? 22 * 22 : 18 * 18);
+    final threshold = _near
+        ? deactivateDistanceMeters
+        : activateDistanceMeters;
+    final near = distance < threshold * threshold;
     if (near == _near) return;
     _near = near;
     root.visible = near;

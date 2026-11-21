@@ -32,6 +32,46 @@ void main() {
       expect(movedDist, greaterThan(0.4));
     });
 
+    test('forwards the authored visitor voice through the actual dialogue descriptor', () {
+      final crowd = HomePlazaCrowd.plan(layout: HomeEcosystemLayout(
+        VrHomeEcosystemRoom.defaults,
+        topology: HomePlazaTopology.distributedCruciform,
+      ));
+      addTearDown(crowd.dispose);
+      final guide = crowd.visitorById('plaza_social_1_b')!;
+      final valeria = crowd.visitorById('plaza_stroller_0')!;
+      final nexo = crowd.visitorById('plaza_stroller_2')!;
+      expect(guide.displayName, 'VRilio');
+      expect(valeria.displayName, 'Valeria');
+      expect(VrHomeNpcDescriptor.fromVisitor(guide).voiceGender, VrAvatarVoiceGender.male);
+      expect(VrHomeNpcDescriptor.fromVisitor(valeria).voiceGender, VrAvatarVoiceGender.female);
+      expect(VrHomeNpcDescriptor.fromVisitor(nexo).voiceGender, VrAvatarVoiceGender.system);
+      final legacy = VrHomeNpcDescriptor(
+        id: 'custom', displayName: 'Emilio', role: 'NPC', speciesName: 'human',
+        ambientComment: 'Hola', position: vm.Vector3.zero(),
+      );
+      expect(legacy.voiceGender, VrAvatarVoiceGender.system);
+    });
+
+    test('the visitor facing arrivals is the tutorial guide, even after a walk', () {
+      final crowd = HomePlazaCrowd.plan(layout: HomeEcosystemLayout(
+        VrHomeEcosystemRoom.defaults,
+        topology: HomePlazaTopology.distributedCruciform,
+      ));
+      addTearDown(crowd.dispose);
+      final eye = vm.Vector3(0, 1.6, 0);
+      final forward = vm.Vector3(0, 0, -1);
+      final guide = crowd.findFocusedVisitor(eye, forward)!;
+      expect(guide.id, VrHomePlazaTutorial.visitorId);
+      expect(guide.ambientComment, contains('Pulsa A'));
+      final origin = (guide.x, guide.z);
+      for (var t = 0; t <= 120; t++) {
+        crowd.tick(t / 4, eyePosition: vm.Vector3(12, 1.6, 20));
+      }
+      expect((guide.x, guide.z), origin);
+      expect(crowd.findFocusedVisitor(eye, forward)?.id, guide.id);
+    });
+
     test('visitors pause to wave when the player walks within 3.4 m', () {
       final layout = HomeFamousMallLayout.build(
         archetype: FamousMallArchetype.galleriaMilano,
@@ -132,6 +172,16 @@ void main() {
       );
       expect(spokenBitmap.width, greaterThan(80));
       expect(spokenBitmap.height, greaterThan(40));
+      final guideBitmap = await HomePlazaCrowd.rasterizeBarkBubble(
+        VrHomePlazaTutorial.name,
+        VrHomePlazaTutorial.steps.first,
+        highContrast: true,
+      );
+      // The top padding is clear of glyphs and borders.
+      int backgroundAlpha(VrTextBitmap image) =>
+          image.pixels[(8 * image.width + image.width ~/ 2) * 4 + 3];
+      expect(backgroundAlpha(spokenBitmap), 182);
+      expect(backgroundAlpha(guideBitmap), 255);
       crowd.dispose();
     });
 
@@ -333,5 +383,128 @@ void main() {
       expect(sawLegSwing, isTrue);
       crowd.dispose();
     });
+
+    test(
+      'VRilio switches button A, bubble footer and panel label to Repetir on the final step',
+      () async {
+        final steps = VrHomePlazaTutorial.steps;
+        for (var i = 0; i < steps.length - 1; i++) {
+          expect(VrHomePlazaTutorial.isFinalStepText(steps[i]), isFalse);
+          expect(VrHomePlazaTutorial.advanceActionLabel(steps[i]), 'Siguiente');
+          expect(
+            VrHomePlazaTutorial.advancePanelLabel(steps[i]),
+            'Siguiente paso',
+          );
+          expect(
+            HomePlazaCrowd.resolveBarkActionHint(
+              targetId: VrHomePlazaTutorial.visitorId,
+              liveComment: steps[i],
+              canTalkToVisitors: true,
+              isOverheardChat: false,
+              isActiveConversant: true,
+              speakingTts: true,
+            ),
+            'A · Siguiente   ·   X · Callar',
+          );
+        }
+
+        final finalTip = steps.last;
+        expect(VrHomePlazaTutorial.isFinalStepText(finalTip), isTrue);
+        expect(VrHomePlazaTutorial.advanceActionLabel(finalTip), 'Repetir');
+        expect(VrHomePlazaTutorial.advancePanelLabel(finalTip), 'Repetir guía');
+        expect(
+          HomePlazaCrowd.resolveBarkActionHint(
+            targetId: VrHomePlazaTutorial.visitorId,
+            liveComment: finalTip,
+            canTalkToVisitors: true,
+            isOverheardChat: false,
+            isActiveConversant: true,
+            speakingTts: true,
+          ),
+          'A · Repetir   ·   X · Callar',
+        );
+        expect(
+          HomePlazaCrowd.resolveBarkActionHint(
+            targetId: VrHomePlazaTutorial.visitorId,
+            liveComment: VrHomePlazaTutorial.invitation,
+            canTalkToVisitors: true,
+            isOverheardChat: false,
+            isActiveConversant: false,
+            speakingTts: false,
+          ),
+          'A · Tutorial   ·   X · Hablar',
+        );
+        expect(
+          HomePlazaCrowd.resolveBarkActionHint(
+            targetId: VrHomePlazaTutorial.visitorId,
+            liveComment: finalTip,
+            canTalkToVisitors: true,
+            isOverheardChat: false,
+            isActiveConversant: true,
+            speakingTts: false,
+          ),
+          isNull,
+        );
+
+        final guideNpc = VrHomeNpcDescriptor(
+          id: VrHomePlazaTutorial.visitorId,
+          displayName: VrHomePlazaTutorial.name,
+          role: 'Guía de VRlizate',
+          speciesName: 'human',
+          ambientComment: VrHomePlazaTutorial.invitation,
+          position: vm.Vector3(0, 0, -2.5),
+        );
+        final pose = VrWorldPose.facingEye(
+          center: vm.Vector3(0, 1.55, -1.8),
+          eye: vm.Vector3(0, 1.6, 0),
+        );
+        final step1Panel = await createVrHomeNpcDialoguePanel(
+          npc: guideNpc,
+          pose: pose,
+          text: steps.first,
+          busy: false,
+          listening: false,
+          speakingTts: true,
+          onAction: (_) {},
+          onClose: () {},
+          meshBuilder: () => Mesh.primitives(primitives: const []),
+          textNodeBuilder: (spec) async => Node(name: spec.nodeName),
+        );
+        final finalPanel = await createVrHomeNpcDialoguePanel(
+          npc: guideNpc,
+          pose: pose,
+          text: finalTip,
+          busy: false,
+          listening: false,
+          speakingTts: true,
+          onAction: (_) {},
+          onClose: () {},
+          meshBuilder: () => Mesh.primitives(primitives: const []),
+          textNodeBuilder: (spec) async => Node(name: spec.nodeName),
+        );
+        expect(
+          step1Panel.actions
+              .singleWhere((a) => a.id == 'npc:tutorial_next')
+              .label,
+          'Siguiente paso',
+        );
+        expect(
+          finalPanel.actions
+              .singleWhere((a) => a.id == 'npc:tutorial_next')
+              .label,
+          'Repetir guía',
+        );
+
+        final finalBubble = await HomePlazaCrowd.rasterizeBarkBubble(
+          '${VrHomePlazaTutorial.name} · Guía de VRlizate',
+          finalTip,
+          actionHint: VrHomePlazaTutorial.speakingBubbleHint(finalTip),
+          isSpeakingTts: true,
+          highContrast: true,
+        );
+        expect(finalBubble.width, greaterThan(80));
+        expect(finalBubble.height, greaterThan(40));
+      },
+    );
   });
 }
