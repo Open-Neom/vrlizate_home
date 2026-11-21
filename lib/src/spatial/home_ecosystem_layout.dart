@@ -2153,8 +2153,11 @@ class HomeEcosystemLayout {
       }
     }
 
+    const cruciformRoomDepth = 10.5;
+    const firstWingBayX = 31.8;
+    const wingBayPitch = 13.0;
     final numBays = math.max(1, ((supplied.length - 8) / 4).ceil());
-    final wingEnd = 36.0 + (numBays - 1) * 12.5 + 6.5;
+    final wingEnd = firstWingBayX + (numBays - 1) * wingBayPitch + 6.5;
     const wingMinZ = cruciformCenterZ - cruciformHalfWidth; // 29.5
     const wingMaxZ = cruciformCenterZ + cruciformHalfWidth; // 42.5
     const endZ = cruciformSouthEndZ; // 65.5
@@ -2609,18 +2612,27 @@ class HomeEcosystemLayout {
       );
     }
 
-    // Build distributed slot table around all 4 wings (Norte, Oeste, Este, Sur).
+    // Build distributed slot table around all 4 wings (Norte, Oeste, Este, Sur)
+    // in concentric proximity rings:
+    //   Ring 1 (~14–16 m from Rotonda): North Arrival (z=22), Wing Bay 0
+    //     (x=±31.8), and South Promenade (z=51) — all flagship lobbies stay
+    //     within a short pleasant stroll with >=2 m breathing piers between them.
+    //   Ring 2 (outer wing bays & south pavilion): remaining rooms.
     final slots = <(HomePortalFacing, double, double)>[
       (HomePortalFacing.west, -plazaHalfWidth, 22.0),
       (HomePortalFacing.east, plazaHalfWidth, 22.0),
-      for (var b = 0; b < numBays; b++) ...[
-        (HomePortalFacing.north, wingMinZ, -(36.0 + b * 12.5)),
-        (HomePortalFacing.north, wingMinZ, 36.0 + b * 12.5),
-        (HomePortalFacing.south, wingMaxZ, -(36.0 + b * 12.5)),
-        (HomePortalFacing.south, wingMaxZ, 36.0 + b * 12.5),
-      ],
+      (HomePortalFacing.north, wingMinZ, -firstWingBayX),
+      (HomePortalFacing.north, wingMinZ, firstWingBayX),
+      (HomePortalFacing.south, wingMaxZ, -firstWingBayX),
+      (HomePortalFacing.south, wingMaxZ, firstWingBayX),
       (HomePortalFacing.west, -plazaHalfWidth, 51.0),
       (HomePortalFacing.east, plazaHalfWidth, 51.0),
+      for (var b = 1; b < numBays; b++) ...[
+        (HomePortalFacing.north, wingMinZ, -(firstWingBayX + b * wingBayPitch)),
+        (HomePortalFacing.north, wingMinZ, firstWingBayX + b * wingBayPitch),
+        (HomePortalFacing.south, wingMaxZ, -(firstWingBayX + b * wingBayPitch)),
+        (HomePortalFacing.south, wingMaxZ, firstWingBayX + b * wingBayPitch),
+      ],
       (HomePortalFacing.west, -wingEnd, cruciformCenterZ),
       (HomePortalFacing.east, wingEnd, cruciformCenterZ),
       (HomePortalFacing.south, endZ, -9.2),
@@ -2656,6 +2668,7 @@ class HomeEcosystemLayout {
           alongCoord: alongCoord,
           spaces: spaces,
           boxes: boxes,
+          actualRoomDepth: cruciformRoomDepth,
         ),
       );
     }
@@ -2875,17 +2888,24 @@ class HomeEcosystemLayout {
       ),
       const HomeLobbyWaypoint(
         'mall_west_wing',
-        'Ala Oeste',
-        -28.5,
+        'Ala Oeste (EMXI · Cyberneom)',
+        -25.5,
         cruciformCenterZ,
         roomId: 'ecosystem_west_wing',
       ),
       const HomeLobbyWaypoint(
         'mall_east_wing',
-        'Ala Este',
-        28.5,
+        'Ala Este (Gigmeout · Plazas)',
+        25.5,
         cruciformCenterZ,
         roomId: 'ecosystem_east_wing',
+      ),
+      const HomeLobbyWaypoint(
+        'mall_south_promenade',
+        'Paseo Sur (Avatar · Arcade)',
+        0,
+        48.5,
+        roomId: 'ecosystem_corridor',
       ),
       for (final portal in portals)
         HomeLobbyWaypoint(

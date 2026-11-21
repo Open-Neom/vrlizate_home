@@ -811,9 +811,17 @@ final class HomePlazaCrowd {
     // 2. Four social ambassadors (`conversationalist: true`) who start in 2
     // lively NPC-to-NPC conversations at distinct plaza hubs, then wave goodbye
     // and roam across OTHER wings & plazas to mingle with passing visitors!
-    final arrivalHub = corridorHubs.length > 1
+    // Keep pair 0 out in the spacious Arrival Plaza (`mall_arrival`) rather
+    // than crowding the compact spawn lobby alongside VRilio.
+    vm.Vector3 arrivalHub = corridorHubs.length > 1
         ? corridorHubs[1]
         : corridorHubs.first;
+    for (final wp in waypoints) {
+      if (wp.id == 'mall_arrival') {
+        arrivalHub = vm.Vector3(wp.x, 0, wp.z);
+        break;
+      }
+    }
     final socialAnchor0 = vm.Vector3(
       arrivalHub.x - 2.3,
       0,

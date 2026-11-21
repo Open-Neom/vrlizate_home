@@ -47,6 +47,24 @@ void main() {
       for (final wp in distributed.waypoints) {
         expect(space.canStand(wp.x, wp.z), isTrue, reason: wp.id);
       }
+      expect(
+        distributed.waypoints.any((wp) => wp.id == 'mall_south_promenade'),
+        isTrue,
+      );
+
+      // Ring 1 flagship slots (first 8 portals) surround the Central Rotonda
+      // (0, 36) without cramped overlap and without long walks (> 34 m).
+      for (final portal in distributed.portals.take(8)) {
+        final distFromRotonda = math.sqrt(
+          portal.doorX * portal.doorX +
+              (portal.doorZ - 36.0) * (portal.doorZ - 36.0),
+        );
+        expect(
+          distFromRotonda,
+          inInclusiveRange(14.0, 34.0),
+          reason: '${portal.room.id} Ring 1 distance from Rotonda',
+        );
+      }
 
       // Straight, uninterrupted walk from Lobby (0,0) -> Gallery -> Grand Plaza (0,18)
       // with wide portals (4.8 m -> 6.8 m) and zero central chicane obstacles.
