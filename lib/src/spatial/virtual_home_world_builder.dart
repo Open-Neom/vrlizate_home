@@ -561,9 +561,11 @@ class VirtualHomeWorldBuilder {
     if (isHomeArrivalPlaza && skyBoxes.isNotEmpty) {
       final sky = skyBoxes.first;
       // Rhythmic architectural European-oak pergola ribs overhead casting
-      // sunlit bands across the travertine plaza floor.
+      // sunlit bands across the travertine plaza floor — batched into 1 GPU
+      // draw call (saving 9 main-pass and 9 shadow-pass draws per eye).
+      final ribColor = isMidnight ? 0xFF6A533E : 0xFFB89062;
       final ribMat = _matte(
-        isMidnight ? 0xFF6A533E : 0xFFB89062,
+        ribColor,
         roughness: 0.56,
         metallic: 0.04,
       );
@@ -571,17 +573,45 @@ class VirtualHomeWorldBuilder {
       final maxZ = sky.z + sky.depth * 0.44;
       const ribSpacing = 3.2;
       final ribSpan = math.min(sky.width - 2.0, 22.0);
+      final ribBoxes = <HomeLobbyBox>[];
       var ribIndex = 0;
       for (var z = minZ; z <= maxZ && ribIndex < 10; z += ribSpacing) {
+        ribBoxes.add(
+          HomeLobbyBox(
+            'lobby_pergola_rib_${ribIndex++}',
+            x: sky.x,
+            y: 7.85,
+            z: z,
+            width: ribSpan,
+            height: 0.22,
+            depth: 0.24,
+            finish: HomeLobbyFinish.oak,
+            color: ribColor,
+            walkable: true,
+          ),
+        );
+      }
+      if (ribBoxes.isNotEmpty) {
+        final ribData = HomeArchitectureBatch.group(ribBoxes).first.build(
+          defaultColor: ribColor,
+          bakedVertexShading: false,
+          architecturalContactAo: false,
+        );
         root.add(
           Node(
-              name: 'lobby_pergola_rib_${ribIndex++}',
+              name: 'lobby_pergola_ribs',
               mesh: Mesh(
-                CuboidGeometry(vm.Vector3(ribSpan, 0.22, 0.24)),
+                MeshGeometry.fromArrays(
+                  positions: ribData.positions,
+                  normals: ribData.normals,
+                  texCoords: ribData.textureCoordinates,
+                  tangents: ribData.tangents,
+                  colors: ribData.colors,
+                  indices: ribData.indices,
+                ),
                 ribMat,
               ),
             )
-            ..localTransform = vm.Matrix4.translationValues(sky.x, 7.85, z)
             ..raycastable = false
             ..shadowStatic = true,
         );
@@ -666,28 +696,51 @@ class VirtualHomeWorldBuilder {
         ..shadowCastingMode = ShadowCastingMode.off,
     );
     // Flush travertine stepping-stone pavers spanning the central axis across
-    // the water mirror so walking from Gallery -> Grand Crucero crosses curated
-    // architectural stone pads framed by reflective water on both sides.
+    // the water mirror — batched into 1 GPU draw call.
+    final paverColor = isMidnight ? 0xFF565265 : 0xFFEAE2D4;
     final paverMat = _matte(
-      isMidnight ? 0xFF565265 : 0xFFEAE2D4,
+      paverColor,
       roughness: 0.52,
       metallic: 0.02,
     );
-    for (var i = 0; i < 4; i++) {
-      final pz = (poolZ - poolD * 0.38) + i * (poolD * 0.255);
-      root.add(
-        Node(
-            name: 'lobby_water_stepping_stone_$i',
-            mesh: Mesh(
-              CuboidGeometry(vm.Vector3(1.56, 0.024, 0.48)),
-              paverMat,
+    final paverBoxes = <HomeLobbyBox>[
+      for (var i = 0; i < 4; i++)
+        HomeLobbyBox(
+          'lobby_water_stepping_stone_$i',
+          x: 0,
+          y: 0.012,
+          z: (poolZ - poolD * 0.38) + i * (poolD * 0.255),
+          width: 1.56,
+          height: 0.024,
+          depth: 0.48,
+          finish: HomeLobbyFinish.stone,
+          color: paverColor,
+          walkable: true,
+        ),
+    ];
+    final paverData = HomeArchitectureBatch.group(paverBoxes).first.build(
+      defaultColor: paverColor,
+      bakedVertexShading: false,
+      architecturalContactAo: false,
+    );
+    root.add(
+      Node(
+          name: 'lobby_water_stepping_stones',
+          mesh: Mesh(
+            MeshGeometry.fromArrays(
+              positions: paverData.positions,
+              normals: paverData.normals,
+              texCoords: paverData.textureCoordinates,
+              tangents: paverData.tangents,
+              colors: paverData.colors,
+              indices: paverData.indices,
             ),
-          )
-          ..localTransform = vm.Matrix4.translationValues(0, 0.012, pz)
-          ..raycastable = false
-          ..shadowCastingMode = ShadowCastingMode.off,
-      );
-    }
+            paverMat,
+          ),
+        )
+        ..raycastable = false
+        ..shadowCastingMode = ShadowCastingMode.off,
+    );
   }
 
   void _setupShowcases(Scene scene, Node root) {

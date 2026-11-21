@@ -943,6 +943,7 @@ final class HomePlazaCrowd {
   }
 
   final List<HomePlazaVisitorState> visitors;
+  final vm.Vector3 _npcLookAtScratch = vm.Vector3.zero();
   final VrHomeThemeData theme;
   final List<HomeWalkableElevation> elevations;
 
@@ -1667,6 +1668,16 @@ final class HomePlazaCrowd {
           _lastGreetingAudioTime = time;
           onVisitorGreeted(vm.Vector3(v.x, groundY + 1.5, v.z));
         }
+        vm.Vector3? lookAtTarget;
+        if (v.isChattingWithNpc && !v.talkingToPlayer && !v.greetingPlayer) {
+          final partnerGroundY = groundYAt(v.chatPartnerX, v.chatPartnerZ);
+          _npcLookAtScratch.setValues(
+            v.chatPartnerX,
+            partnerGroundY + 1.52,
+            v.chatPartnerZ,
+          );
+          lookAtTarget = _npcLookAtScratch;
+        }
         peerStage.updatePeerMotion(
           v.id,
           x: v.x,
@@ -1676,6 +1687,7 @@ final class HomePlazaCrowd {
           vx: v.vx,
           vz: v.vz,
           pose: v.pose,
+          lookAtTarget: lookAtTarget,
         );
       }
     }
