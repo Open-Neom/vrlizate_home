@@ -16,6 +16,7 @@ import 'laser_pointer_node.dart';
 import 'demo_preview_data.dart';
 import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
+import 'home_peer_presence.dart';
 import 'home_plaza_crowd.dart';
 import 'vr_home_plaza_tutorial.dart';
 import 'home_spatial_metrics.dart';
@@ -626,6 +627,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _bindings.prompts.isNotEmpty || _bindings.onAssistantAction != null;
   String _currentZoneName = 'Biblioteca';
   double _time = 0.0;
+  double _lastPosePublishTime = -99.0;
+  double _lastPosePublishX = double.nan;
+  double _lastPosePublishZ = double.nan;
+  double _lastPosePublishYaw = double.nan;
+  String? _lastPosePublishZone;
+  String? _lastPosePublishRoomId;
   String _statusMessage =
       'Usa el mando para caminar y enfocar un lugar o personaje.';
   // Open in touch-only preparation; hiding controls enters headset interaction.
@@ -1494,6 +1501,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         }),
       );
     }
+    final teleportRequests = _bindings.teleportRequests;
+    if (teleportRequests != null) {
+      _subscriptions.add(
+        teleportRequests.listen(_onPeerTeleportRequest),
+      );
+    }
     final avatarBubbles = _bindings.avatarBubbles;
     if (avatarBubbles != null) {
       _subscriptions.add(
@@ -2179,6 +2192,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             math.pow(focusedNpc.x - _rig.eyeCenter.x, 2) +
                 math.pow(focusedNpc.z - _rig.eyeCenter.z, 2),
           );
+    final focusedRemoteUserHit = _findFocusedRemoteUserWithDistance();
     final seatHit = _findFocusedSeatWithDistance();
     final currentSpace = _ecosystemRoomForCurrentSpace();
 
@@ -2195,6 +2209,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       npcLiveText: focusedNpc == null ? null : _activeNpcLiveText(focusedNpc.id),
       npcVoiceCaption:
           focusedNpc == null ? null : _npcVoiceAction(focusedNpc.id).caption,
+      focusedRemoteUserId: focusedRemoteUserHit?.user.peerId,
+      focusedRemoteUserName: focusedRemoteUserHit?.user.displayName,
+      focusedRemoteUserZone: focusedRemoteUserHit?.user.zoneName,
+      focusedRemoteUserDistance: focusedRemoteUserHit?.distance,
       libraryInFront: libraryInFront,
       libraryDpadFocusActive: _libraryDpadFocusActive,
       libraryDistanceMeters: libraryDist,
@@ -2218,6 +2236,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       case HomeInteractiveObjectKind.visitorNpc:
         if (focusedNpc != null) {
           _engageNativeNpcBubble(focusedNpc);
+        }
+      case HomeInteractiveObjectKind.remoteUser:
+        if (focusedRemoteUserHit != null) {
+          _greetRemoteUser(focusedRemoteUserHit.user);
         }
       case HomeInteractiveObjectKind.library:
         if (target.hitNode != null && library?.owns(target.hitNode!) == true) {
@@ -2456,6 +2478,184 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     setState(() {
       _statusMessage = 'Saltando a ${wp.name}...';
     });
+  }
+
+  void _onPeerTeleportRequest(VrHomePeerTeleportRequest request) {
+    if (!mounted || _isDemoActive || _hasWorldModal) return;
+    final livePos = request.peerId == null
+        ? null
+        : _worldBuilder.peerStage?.interpolatedPosition(request.peerId!);
+    final tx = livePos?.x ?? request.x;
+    final tz = livePos?.z ?? request.z;
+    if (!tx.isFinite || !tz.isFinite) return;
+
+    // Pick a walkable arrival point ~2.1 m from the remote user so we land
+    // near them cleanly without overlapping their avatar or stepping into walls.
+    double bestX = tx;
+    double bestZ = tz;
+    var found = false;
+    final dxFromMe = _rig.eyeCenter.x - tx;
+    final dzFromMe = _rig.eyeCenter.z - tz;
+    final baseAngle = (dxFromMe.abs() + dzFromMe.abs()) > 0.05
+        ? math.atan2(dzFromMe, dxFromMe)
+        : 0.0;
+    for (final radius in const [2.1, 1.5, 2.8, 0.0]) {
+      final angles = radius == 0.0
+          ? const [0.0]
+          : [
+              baseAngle,
+              baseAngle + 0.65,
+              baseAngle - 0.65,
+              baseAngle + 1.35,
+              baseAngle - 1.35,
+              baseAngle + math.pi,
+            ];
+      for (final angle in angles) {
+        final cx = tx + math.cos(angle) * radius;
+        final cz = tz + math.sin(angle) * radius;
+        if (_walkSpace.canStand(cx, cz)) {
+          bestX = cx;
+          bestZ = cz;
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (!found) {
+      if (mounted) {
+        setState(
+          () => _statusMessage =
+              'No hay piso libre junto a ${request.label} en este momento',
+        );
+      }
+      return;
+    }
+    _seatedSeat = null;
+    _focusedSeat = null;
+    _locomotion.startJump(
+      from: _rig.eyeCenter,
+      to: vm.Vector3(bestX, _walkSpace.eyeHeightAt(bestX, bestZ), bestZ),
+      targetName: request.label,
+    );
+    _bindings.onSound?.call(VrHomeSound.open);
+    if (mounted) {
+      setState(() => _statusMessage = 'Yendo hacia ${request.label}…');
+    }
+  }
+
+  ({VrHomeRemoteUserPresence user, double distance})?
+  _findFocusedRemoteUserWithDistance() {
+    final users = _bindings.remoteUsers?.value;
+    if (users == null || users.isEmpty) return null;
+    final eye = _rig.eyeCenter;
+    final fwd = _rig.forward;
+    final fx = fwd.x;
+    final fz = fwd.z;
+    final flen = math.sqrt(fx * fx + fz * fz);
+    if (flen < 1e-4) return null;
+    final nfx = fx / flen;
+    final nfz = fz / flen;
+
+    VrHomeRemoteUserPresence? bestUser;
+    var bestDist = double.infinity;
+    var bestScore = double.infinity;
+
+    for (final user in users) {
+      final live = _worldBuilder.peerStage?.interpolatedPosition(user.peerId);
+      final ux = live?.x ?? user.x;
+      final uz = live?.z ?? user.z;
+      final dx = ux - eye.x;
+      final dz = uz - eye.z;
+      final dist = math.sqrt(dx * dx + dz * dz);
+      if (dist < 0.25 || dist > 8.5) continue;
+      final dot = (dx * nfx + dz * nfz) / dist;
+      final minDot = dist <= 2.6 ? 0.55 : 0.84;
+      if (dot < minDot) continue;
+      final score = dist - dot * 1.4;
+      if (score < bestScore) {
+        bestScore = score;
+        bestDist = dist;
+        bestUser = user;
+      }
+    }
+    if (bestUser == null) return null;
+    return (user: bestUser, distance: bestDist);
+  }
+
+  void _greetRemoteUser(VrHomeRemoteUserPresence user) {
+    _bindings.onSound?.call(VrHomeSound.click);
+    _bindings.onGreetRemoteUser?.call(user);
+    final live = _worldBuilder.peerStage?.interpolatedPosition(user.peerId);
+    _worldBuilder.reactCrowdToEvent(
+      vm.Vector3(live?.x ?? user.x, 1.5, live?.z ?? user.z),
+      reactionComment: '¡Hola ${user.displayName}! Qué gusto verte por aquí.',
+    );
+    if (mounted) {
+      setState(() {
+        _statusMessage = '👋 Saludaste a ${user.displayName} (${user.zoneName})';
+      });
+    }
+  }
+
+  void _maybeEmitLocalPoseSample(HomeRoom? activeRoom) {
+    final cb = _bindings.onLocalPoseSample;
+    if (cb == null) return;
+    final x = _rig.eyeCenter.x;
+    final z = _rig.eyeCenter.z;
+    final y = _walkSpace.groundHeightAt(x, z);
+    final fwd = _rig.forward;
+    final yaw = math.atan2(fwd.x, -fwd.z);
+    final roomId = activeRoom?.id;
+    final zone = activeRoom?.title ?? _currentZoneName;
+
+    final dtSince = _time - _lastPosePublishTime;
+    final zoneChanged =
+        zone != _lastPosePublishZone || roomId != _lastPosePublishRoomId;
+    final movedSq = _lastPosePublishX.isFinite
+        ? (x - _lastPosePublishX) * (x - _lastPosePublishX) +
+              (z - _lastPosePublishZ) * (z - _lastPosePublishZ)
+        : 999.0;
+    final yawDelta = _lastPosePublishYaw.isFinite
+        ? (yaw - _lastPosePublishYaw).abs()
+        : 9.0;
+    final moving = movedSq > 0.0064 || yawDelta > 0.09; // >8 cm or >5 deg
+
+    // Adaptive cadence: immediate on zone/room change, <=8 Hz while moving,
+    // 1.5 s calm heartbeat while standing still.
+    final due =
+        zoneChanged || (moving && dtSince >= 0.125) || dtSince >= 1.5;
+    if (!due) return;
+
+    final vx = (_lastPosePublishX.isFinite && dtSince > 0.01)
+        ? ((x - _lastPosePublishX) / dtSince).clamp(-8.0, 8.0)
+        : 0.0;
+    final vz = (_lastPosePublishZ.isFinite && dtSince > 0.01)
+        ? ((z - _lastPosePublishZ) / dtSince).clamp(-8.0, 8.0)
+        : 0.0;
+
+    _lastPosePublishTime = _time;
+    _lastPosePublishX = x;
+    _lastPosePublishZ = z;
+    _lastPosePublishYaw = yaw;
+    _lastPosePublishZone = zone;
+    _lastPosePublishRoomId = roomId;
+
+    cb(
+      VrHomeLocalPoseSample(
+        x: x,
+        y: y,
+        z: z,
+        yaw: yaw,
+        vx: vx,
+        vz: vz,
+        zoneName: zone,
+        roomId: roomId,
+        roomTitle: activeRoom?.title,
+        seated: _seatedSeat != null,
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
   }
 
   void _goToSpecificPoint(VrHomeGuidance g) {
@@ -2776,6 +2976,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _focusedSeat = focusedSeatHit?.seat;
     _focusedSeatDistance = focusedSeatHit?.distance;
     final activeRoom = _walkSpace.roomAt(_rig.eyeCenter.x, _rig.eyeCenter.z);
+    _maybeEmitLocalPoseSample(activeRoom);
     if (_controllerRoomId != activeRoom?.id) {
       _controllerRoomId = activeRoom?.id;
       _insideActionRoom =
@@ -2793,6 +2994,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             math.pow(focusedNpcNow.x - _rig.eyeCenter.x, 2) +
                 math.pow(focusedNpcNow.z - _rig.eyeCenter.z, 2),
           );
+    final focusedRemoteUserHit = !_hasWorldModal
+        ? _findFocusedRemoteUserWithDistance()
+        : null;
     final library = _library;
     final libraryInFront =
         !_libraryHiddenByUser && _isLibraryInFrontOfViewer();
@@ -2828,6 +3032,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             npcVoiceCaption: focusedNpcNow == null
                 ? null
                 : _npcVoiceAction(focusedNpcNow.id).caption,
+            focusedRemoteUserId: focusedRemoteUserHit?.user.peerId,
+            focusedRemoteUserName: focusedRemoteUserHit?.user.displayName,
+            focusedRemoteUserZone: focusedRemoteUserHit?.user.zoneName,
+            focusedRemoteUserDistance: focusedRemoteUserHit?.distance,
             libraryInFront: libraryInFront,
             libraryDpadFocusActive: _libraryDpadFocusActive,
             libraryDistanceMeters: libraryDist,

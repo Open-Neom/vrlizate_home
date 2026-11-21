@@ -20,6 +20,9 @@ enum HomeInteractiveObjectKind {
   /// `X · Hablar/Callar/Terminar`, `Y · Otra idea`, `L · WordSphere`).
   visitorNpc,
 
+  /// Real remote multiplayer user in the same ecosystem space (`A · Saludar`).
+  remoteUser,
+
   /// The 3D experience Library (`A · Elegir`, `B · Ocultar`, `X · Categoría`).
   library,
 
@@ -45,6 +48,9 @@ final class HomeInteractiveTarget {
     this.seat,
     this.npcId,
     this.npcDisplayName,
+    this.remoteUserPeerId,
+    this.remoteUserName,
+    this.remoteUserZone,
     this.exhibit,
     this.pedestal,
     this.room,
@@ -62,6 +68,9 @@ final class HomeInteractiveTarget {
   final HomeInteractiveSeat? seat;
   final String? npcId;
   final String? npcDisplayName;
+  final String? remoteUserPeerId;
+  final String? remoteUserName;
+  final String? remoteUserZone;
   final HomeExhibit? exhibit;
   final PortalPedestal? pedestal;
   final VrHomeEcosystemRoom? room;
@@ -90,6 +99,10 @@ abstract final class HomeWorldInteractionResolver {
     bool npcCurrentlyTalking = false,
     String? npcLiveText,
     String? npcVoiceCaption,
+    String? focusedRemoteUserId,
+    String? focusedRemoteUserName,
+    String? focusedRemoteUserZone,
+    double? focusedRemoteUserDistance,
     bool libraryInFront = false,
     bool libraryDpadFocusActive = false,
     double libraryDistanceMeters = 4.5,
@@ -261,6 +274,29 @@ abstract final class HomeWorldInteractionResolver {
       );
     }
 
+    HomeInteractiveTarget? remoteUserTarget;
+    if (focusedRemoteUserId != null && focusedRemoteUserName != null) {
+      final dist = focusedRemoteUserDistance ?? 2.5;
+      final distTag = dist < 1.0 ? '< 1 m' : '${dist.toStringAsFixed(1)} m';
+      final zoneSuffix =
+          (focusedRemoteUserZone != null &&
+              focusedRemoteUserZone.trim().isNotEmpty)
+          ? ' · $focusedRemoteUserZone'
+          : '';
+      remoteUserTarget = HomeInteractiveTarget(
+        kind: HomeInteractiveObjectKind.remoteUser,
+        id: 'peer:$focusedRemoteUserId',
+        label: focusedRemoteUserName,
+        distanceMeters: dist,
+        primaryActionLabel: 'Saludar',
+        contextualPrompt:
+            '👤 $focusedRemoteUserName$zoneSuffix ($distTag) · A · Saludar',
+        remoteUserPeerId: focusedRemoteUserId,
+        remoteUserName: focusedRemoteUserName,
+        remoteUserZone: focusedRemoteUserZone,
+      );
+    }
+
     HomeInteractiveTarget? seatTarget;
     if (focusedSeat != null) {
       seatTarget = HomeInteractiveTarget(
@@ -274,8 +310,8 @@ abstract final class HomeWorldInteractionResolver {
       );
     }
 
-    // 4. Resolve nearest physical candidate so benches/sofas/NPCs in front of
-    // the viewer are NEVER stolen by distant waypoints, rooms, or the Library.
+    // 4. Resolve nearest physical candidate so benches/sofas/NPCs/users in
+    // front of the viewer are NEVER stolen by distant waypoints or rooms.
     HomeInteractiveTarget? best;
     double bestEffectiveDist = double.infinity;
 
@@ -288,9 +324,10 @@ abstract final class HomeWorldInteractionResolver {
       }
     }
 
-    // Give seats (-0.35 m) and NPCs (-0.30 m) a slight foreground margin over
-    // background raycast hits (such as terminals or waypoints behind a bench).
+    // Give seats (-0.35 m), remote users (-0.32 m), and NPCs (-0.30 m) a slight
+    // foreground margin over background raycast hits.
     consider(seatTarget, bias: -0.35);
+    consider(remoteUserTarget, bias: -0.32);
     consider(npcTarget, bias: -0.30);
     consider(rayTarget);
 

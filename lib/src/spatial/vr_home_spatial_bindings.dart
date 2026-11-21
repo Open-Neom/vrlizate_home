@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'demo_preview_data.dart';
 import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
+import 'home_peer_presence.dart';
 import 'home_plaza_crowd.dart';
 import 'vr_demo_library_model.dart';
 import '../ecosystem/vr_home_ecosystem_room.dart';
@@ -194,6 +195,10 @@ class VrHomeSpatialBindings {
     this.avatarBubbles,
     this.peerSnapshots,
     this.peerRemovals,
+    this.remoteUsers,
+    this.onLocalPoseSample,
+    this.teleportRequests,
+    this.onGreetRemoteUser,
     this.guidance,
     this.statuses,
     this.wrapContent,
@@ -304,6 +309,22 @@ class VrHomeSpatialBindings {
   /// the same shared `VrPeerAvatarStage` instanced batches as plaza NPCs.
   final Stream<VrPeerAvatarSnapshot>? peerSnapshots;
   final Stream<String>? peerRemovals;
+
+  /// Optional live list of remote real users in the active ecosystem space for
+  /// 3D gaze identification (`👤 Nombre · Zona · Distancia`) and greeting.
+  final ValueListenable<List<VrHomeRemoteUserPresence>>? remoteUsers;
+
+  /// Optional adaptive outbound pose callback (~8 Hz while moving, 1.5 s idle
+  /// heartbeat, immediate on zone/room change) so the host can broadcast this
+  /// user's location to other ecosystem users.
+  final void Function(VrHomeLocalPoseSample sample)? onLocalPoseSample;
+
+  /// Optional host stream requesting a smooth jump near another user's spot.
+  final Stream<VrHomePeerTeleportRequest>? teleportRequests;
+
+  /// Optional host hook invoked when the user presses `A` while focusing a
+  /// real remote user's 3D avatar.
+  final void Function(VrHomeRemoteUserPresence user)? onGreetRemoteUser;
   final Stream<VrHomeGuidance>? guidance;
   final Stream<String>? statuses;
   final Widget Function(BuildContext, bool active, Widget child)? wrapContent;
