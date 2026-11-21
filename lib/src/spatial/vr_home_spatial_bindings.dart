@@ -96,6 +96,7 @@ class VrHomeNpcDescriptor {
     required this.position,
     this.nearestRoomTitle,
     this.plazaBanner,
+    this.guideSteps = const [],
   });
 
   final String id;
@@ -107,6 +108,7 @@ class VrHomeNpcDescriptor {
   final vm.Vector3 position;
   final String? nearestRoomTitle;
   final String? plazaBanner;
+  final List<String> guideSteps;
 
   factory VrHomeNpcDescriptor.fromVisitor(
     HomePlazaVisitorState visitor, {
@@ -121,6 +123,7 @@ class VrHomeNpcDescriptor {
     position: vm.Vector3(visitor.x, 0, visitor.z),
     nearestRoomTitle: visitor.nearestRoomTitle,
     plazaBanner: plazaBanner,
+    guideSteps: visitor.guideSteps,
   );
 }
 

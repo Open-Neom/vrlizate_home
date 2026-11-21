@@ -641,7 +641,7 @@ class HomeEcosystemLayout {
     double actualHalfFrontage = roomHalfFrontage,
   }) {
     final roomZone = 'ecosystem_${room.id}';
-    final identity = HomeRoomIdentity.forPurpose(room.purpose);
+    final identity = HomeRoomIdentity.forRoom(room);
     final accent = room.accent;
     final isNS =
         facing == HomePortalFacing.north || facing == HomePortalFacing.south;
@@ -771,6 +771,7 @@ class HomeEcosystemLayout {
         1.3,
         actualDoorHalfWidth * 2,
         HomeLobbyFinish.oak,
+        room.isForLease ? 0xFF78350F : identity.facade,
       );
     } else {
       final minZ = side < 0 ? wallCoord - actualRoomDepth : wallCoord;
@@ -849,6 +850,7 @@ class HomeEcosystemLayout {
         1.3,
         .2,
         HomeLobbyFinish.oak,
+        room.isForLease ? 0xFF78350F : identity.facade,
       );
     }
     spaces.add(floor);
@@ -877,6 +879,7 @@ class HomeEcosystemLayout {
           name.startsWith('window_ledge_') ||
           name.startsWith('marquee_light_') ||
           name.startsWith('for_lease_beacon_') ||
+          name.startsWith('lobby_') ||
           name == 'fascia' ||
           name == 'canopy' ||
           name == 'threshold' ||
@@ -932,6 +935,7 @@ class HomeEcosystemLayout {
         1,
         1.2,
         HomeLobbyFinish.plaster,
+        room.isForLease ? null : identity.facade,
       );
       part(
         'display_header_$direction',
@@ -942,17 +946,18 @@ class HomeEcosystemLayout {
         1.3,
         1.2,
         HomeLobbyFinish.plaster,
+        room.isForLease ? null : identity.facade,
       );
       part(
         'door_pillar_$direction',
         2.5,
         1.65,
         direction * 1.86,
-        .22,
+        .26,
         3.3,
-        .12,
+        .16,
         HomeLobbyFinish.trim,
-        null,
+        room.isForLease ? 0xFFF59E0B : identity.glow,
         HomeLobbyShape.cylinder,
       );
       part(
@@ -960,47 +965,380 @@ class HomeEcosystemLayout {
         2.5,
         2,
         direction * 2.94,
-        .25,
+        .26,
         2,
-        .12,
+        .14,
         HomeLobbyFinish.oak,
+        room.isForLease ? 0xFF78350F : identity.canopy,
       );
       part(
         'window_ledge_$direction',
         2.42,
         1.03,
         direction * 2.42,
-        .42,
-        .08,
+        .44,
+        .09,
         1.08,
         HomeLobbyFinish.oak,
+        room.isForLease ? null : identity.canopy,
       );
     }
     part(
       'fascia',
-      2.35,
-      3.72,
+      2.34,
+      3.74,
       0,
-      .38,
-      .76,
-      3.8,
+      .42,
+      .82,
+      3.9,
       HomeLobbyFinish.oak,
-      room.isForLease ? 0xFF78350F : null,
+      room.isForLease ? 0xFF78350F : identity.facade,
     );
     part(
       'canopy',
-      2.25,
+      2.22,
       3.22,
       0,
-      .8,
-      .14,
-      4.0,
+      .88,
+      .16,
+      4.1,
       HomeLobbyFinish.trim,
-      room.isForLease ? 0xFFF59E0B : null,
-      HomeLobbyShape.beveledBox,
+      room.isForLease ? 0xFFF59E0B : identity.canopy,
     );
-    part('threshold', 3.05, .012, 0, 1.05, .024, 3.5, HomeLobbyFinish.trim);
-    part('interior_inlay', 6.4, .009, 0, 5.6, .018, 3.0, HomeLobbyFinish.rug);
+    part(
+      'threshold',
+      3.25,
+      .012,
+      0,
+      1.65,
+      .024,
+      3.5,
+      HomeLobbyFinish.trim,
+      room.isForLease ? 0xFFF59E0B : identity.glow,
+    );
+    part(
+      'interior_inlay',
+      6.4,
+      .009,
+      0,
+      5.6,
+      .018,
+      3.0,
+      HomeLobbyFinish.rug,
+      room.isForLease ? null : identity.carpet,
+    );
+
+    // Signature Experience Lobby architectural silhouette (eliminates uniform
+    // grey boxy storefronts while staying lean inside the <12k triangle budget).
+    if (!room.isForLease) {
+      switch (identity.facadeStyle) {
+        case HomeLobbyFacadeStyle.classicLibrary:
+          // EMXI & Biblioteca PDF: stepped pediment cornice, fluted classical
+          // entrance pilasters with brass capitals, and luminous crest beam.
+          part(
+            'lobby_crown_step',
+            2.26,
+            4.26,
+            0,
+            .50,
+            .24,
+            3.35,
+            HomeLobbyFinish.trim,
+            identity.canopy,
+          );
+          part(
+            'lobby_crown_crest',
+            2.18,
+            4.46,
+            0,
+            .38,
+            .12,
+            2.45,
+            HomeLobbyFinish.trim,
+            identity.glow,
+          );
+          for (final dir in const [-1.0, 1.0]) {
+            part(
+              'lobby_pilaster_$dir',
+              2.26,
+              1.68,
+              dir * 2.86,
+              .22,
+              3.36,
+              .20,
+              HomeLobbyFinish.stone,
+              identity.facade,
+            );
+            part(
+              'lobby_capital_$dir',
+              2.26,
+              3.42,
+              dir * 2.86,
+              .30,
+              .16,
+              .28,
+              HomeLobbyFinish.trim,
+              identity.glow,
+            );
+            part(
+              'lobby_sconce_$dir',
+              2.22,
+              2.45,
+              dir * 2.86,
+              .14,
+              .28,
+              .14,
+              HomeLobbyFinish.trim,
+              0xFFFFD88A,
+            );
+          }
+        case HomeLobbyFacadeStyle.concertStage:
+          // Gigmeout: illuminated overhead concert truss + glowing stage spots
+          // and twin stepped vertical equalizer light bars at the outer piers.
+          part(
+            'lobby_truss_bar',
+            2.16,
+            4.28,
+            0,
+            .32,
+            .18,
+            4.25,
+            HomeLobbyFinish.trim,
+            identity.facade,
+          );
+          for (var s = 0; s < 3; s++) {
+            part(
+              'lobby_stage_spot_$s',
+              2.08,
+              4.16,
+              -1.2 + s * 1.2,
+              .16,
+              .16,
+              .22,
+              HomeLobbyFinish.trim,
+              s == 1 ? 0xFF93C5FD : identity.glow,
+            );
+          }
+          for (final dir in const [-1.0, 1.0]) {
+            for (var bar = 0; bar < 2; bar++) {
+              part(
+                'lobby_eq_${dir}_$bar',
+                2.24,
+                1.45 + bar * .95,
+                dir * 2.86,
+                .14,
+                .68,
+                .14,
+                HomeLobbyFinish.trim,
+                bar == 1 ? 0xFF93C5FD : identity.glow,
+              );
+            }
+          }
+        case HomeLobbyFacadeStyle.meditationSanctuary:
+          // Cyberneom: double-tier floating mystic halo crown and chamfered
+          // frequency totem columns with warm golden-amber crystal caps.
+          part(
+            'lobby_halo_lower',
+            2.18,
+            4.22,
+            0,
+            .44,
+            .12,
+            3.75,
+            HomeLobbyFinish.trim,
+            identity.glow,
+          );
+          part(
+            'lobby_halo_upper',
+            2.16,
+            4.46,
+            0,
+            .34,
+            .10,
+            2.65,
+            HomeLobbyFinish.trim,
+            0xFFF59E0B,
+          );
+          for (final dir in const [-1.0, 1.0]) {
+            part(
+              'lobby_totem_$dir',
+              2.26,
+              1.60,
+              dir * 2.86,
+              .20,
+              3.20,
+              .20,
+              HomeLobbyFinish.stone,
+              identity.facade,
+            );
+            part(
+              'lobby_totem_orb_$dir',
+              2.26,
+              3.36,
+              dir * 2.86,
+              .24,
+              .24,
+              .24,
+              HomeLobbyFinish.trim,
+              identity.glow,
+            );
+          }
+        case HomeLobbyFacadeStyle.cinemaMarquee:
+          // Cine VR & Multiplex TV 24/7: grand double-stepped projecting
+          // Art-Deco marquee crown + glowing vertical entrance accent blades.
+          part(
+            'lobby_marquee_crown',
+            2.14,
+            4.34,
+            0,
+            .58,
+            .34,
+            3.55,
+            HomeLobbyFinish.trim,
+            identity.canopy,
+          );
+          part(
+            'lobby_marquee_rim',
+            2.06,
+            3.34,
+            0,
+            .16,
+            .08,
+            4.15,
+            HomeLobbyFinish.trim,
+            identity.glow,
+          );
+          for (final dir in const [-1.0, 1.0]) {
+            part(
+              'lobby_velvet_blade_$dir',
+              2.26,
+              1.72,
+              dir * 2.86,
+              .16,
+              3.10,
+              .16,
+              HomeLobbyFinish.trim,
+              identity.glow,
+            );
+          }
+        case HomeLobbyFacadeStyle.studioAtelier:
+          // Mi Avatar & Mi Perfil: sculptural cantilevered modernist eyebrow
+          // with minimalist gallery light rails on the outer frame.
+          part(
+            'lobby_eyebrow',
+            2.14,
+            4.26,
+            0,
+            .66,
+            .14,
+            4.25,
+            HomeLobbyFinish.trim,
+            identity.glow,
+          );
+          for (final dir in const [-1.0, 1.0]) {
+            part(
+              'lobby_atelier_fin_$dir',
+              2.24,
+              1.82,
+              dir * 2.86,
+              .18,
+              3.36,
+              .12,
+              HomeLobbyFinish.trim,
+              identity.canopy,
+            );
+          }
+        case HomeLobbyFacadeStyle.communityLounge:
+          // Muro Social & Plazas Famosas: warm architectural colonnade with
+          // slatted overhead timber pergola ribs and glowing bronze lanterns.
+          for (var rib = 0; rib < 3; rib++) {
+            part(
+              'lobby_pergola_rib_$rib',
+              2.16,
+              4.28,
+              -1.4 + rib * 1.4,
+              .70,
+              .15,
+              .18,
+              HomeLobbyFinish.oak,
+              identity.canopy,
+            );
+          }
+          for (final dir in const [-1.0, 1.0]) {
+            part(
+              'lobby_colonnade_$dir',
+              2.26,
+              1.68,
+              dir * 2.86,
+              .24,
+              3.36,
+              .24,
+              HomeLobbyFinish.stone,
+              identity.facade,
+            );
+            part(
+              'lobby_lantern_$dir',
+              2.22,
+              3.36,
+              dir * 2.86,
+              .20,
+              .22,
+              .20,
+              HomeLobbyFinish.trim,
+              identity.glow,
+            );
+          }
+        case HomeLobbyFacadeStyle.makerArcade:
+          // Juegos Open Source, Estudio Creador & Mundos .vrlw: chamfered
+          // cyber-portal bezel with dual luminous visor rails and tech pylons.
+          part(
+            'lobby_visor_top',
+            2.14,
+            4.30,
+            0,
+            .52,
+            .14,
+            4.15,
+            HomeLobbyFinish.trim,
+            identity.glow,
+          );
+          part(
+            'lobby_visor_mid',
+            2.18,
+            3.32,
+            0,
+            .24,
+            .08,
+            3.95,
+            HomeLobbyFinish.trim,
+            identity.glow,
+          );
+          for (final dir in const [-1.0, 1.0]) {
+            part(
+              'lobby_tech_pylon_$dir',
+              2.24,
+              1.74,
+              dir * 2.86,
+              .20,
+              3.28,
+              .16,
+              HomeLobbyFinish.trim,
+              identity.canopy,
+            );
+            part(
+              'lobby_tech_strip_$dir',
+              2.16,
+              1.74,
+              dir * 2.86,
+              .06,
+              2.65,
+              .07,
+              HomeLobbyFinish.trim,
+              identity.glow,
+            );
+          }
+      }
+    }
 
     if (room.isForLease) {
       for (var p = 0; p < 5; p++) {

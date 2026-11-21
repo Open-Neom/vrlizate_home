@@ -86,6 +86,7 @@ abstract final class HomeWorldInteractionResolver {
     String? focusedNpcId,
     String? focusedNpcName,
     double? focusedNpcDistance,
+    List<String> focusedNpcGuideSteps = const [],
     bool npcCurrentlyTalking = false,
     String? npcLiveText,
     String? npcVoiceCaption,
@@ -113,6 +114,7 @@ abstract final class HomeWorldInteractionResolver {
           npcId: focusedNpcId,
           talking: npcCurrentlyTalking,
           liveText: npcLiveText,
+          guideSteps: focusedNpcGuideSteps,
         );
         final voice = npcVoiceCaption ?? 'Hablar';
         return HomeInteractiveTarget(
@@ -243,6 +245,7 @@ abstract final class HomeWorldInteractionResolver {
         npcId: focusedNpcId,
         talking: npcCurrentlyTalking,
         liveText: npcLiveText,
+        guideSteps: focusedNpcGuideSteps,
       );
       final voice = npcVoiceCaption ?? 'Hablar';
       npcTarget = HomeInteractiveTarget(
@@ -321,11 +324,17 @@ abstract final class HomeWorldInteractionResolver {
     required String npcId,
     required bool talking,
     required String? liveText,
+    List<String> guideSteps = const [],
   }) {
     if (VrHomePlazaTutorial.isGuide(npcId)) {
       return talking
           ? VrHomePlazaTutorial.advanceActionLabel(liveText)
           : 'Tutorial';
+    }
+    if (VrHomeExperienceGuides.isExperienceGuide(npcId)) {
+      return talking
+          ? VrHomeExperienceGuides.advanceActionLabel(guideSteps, liveText)
+          : 'Guía';
     }
     return talking ? 'Otra idea' : 'Saludar';
   }

@@ -32,6 +32,7 @@ final class HomePlazaVisitorState {
     this.nearestRoomTitle,
     this.ambientComment = '¡Qué buena vibra se siente en esta plaza!',
     this.partnerYaw,
+    this.guideSteps = const [],
   }) : assert(routePoints.isNotEmpty),
        x = routePoints.first.x,
        z = routePoints.first.z,
@@ -49,6 +50,7 @@ final class HomePlazaVisitorState {
   final String displayName;
   final String role;
   final double? partnerYaw;
+  final List<String> guideSteps;
 
   String? nearestRoomTitle;
   String ambientComment;
@@ -934,6 +936,67 @@ final class HomePlazaCrowd {
       );
     }
 
+    // 3. Dedicated Experience Lobby Host/Guide NPCs stationed neatly beside
+    // each active experience portal (non-blocking lateral offset beside the
+    // showcase window, brand-matched outfit, alternating distinct voices, and
+    // truthful multi-step guide copy). Capped to stay comfortably inside
+    // VrPeerAvatarStage(maxPeers: 48) with 0 extra GPU draw calls.
+    if (portals.isNotEmpty) {
+      const maxExperienceGuides = 16;
+      final orderedPortals = <HomeEcosystemPortal>[
+        ...portals.where((p) => !p.room.isForLease),
+        ...portals.where((p) => p.room.isForLease).take(2),
+      ];
+      var guideIndex = 0;
+      for (final portal in orderedPortals) {
+        if (guideIndex >= maxExperienceGuides || visitors.length >= 34) break;
+        final spec = VrHomeExperienceGuides.forRoom(
+          portal.room,
+          index: guideIndex,
+        );
+        // Position 1.32 m out on the plaza side and ±2.15 m laterally beside
+        // the storefront showcase window, facing out into the promenade.
+        final lateral = (guideIndex.isEven ? 1.0 : -1.0) *
+            math.min(2.15, portal.roomHalfFrontage * 0.44);
+        final (pt, _) = _storefrontPromenadePoint(
+          portal,
+          lateralShift: lateral,
+        );
+        final outwardYaw = math.atan2(
+          -portal.inwardForwardX,
+          -portal.inwardForwardZ,
+        );
+        visitors.add(
+          HomePlazaVisitorState(
+            id: spec.visitorId,
+            appearance: VrAvatarAppearance(
+              species: spec.species,
+              bodyColorArgb: spec.bodyColorArgb,
+              accentColorArgb: spec.accentColorArgb,
+              heightMeters: spec.heightMeters,
+              pattern: guideIndex.isEven
+                  ? VrAvatarPattern.solid
+                  : VrAvatarPattern.stripes,
+              cosmeticId: spec.cosmeticId,
+              voiceGender: spec.voiceGender,
+            ),
+            routePoints: [pt],
+            storefrontLookYaw: const [null],
+            walkSpeed: 0.0,
+            phaseOffset: 0.7 + guideIndex * 1.13,
+            conversationalist: false,
+            partnerYaw: outwardYaw,
+            displayName: spec.displayName,
+            role: spec.role,
+            nearestRoomTitle: portal.room.title,
+            ambientComment: spec.invitation,
+            guideSteps: spec.steps,
+          ),
+        );
+        guideIndex++;
+      }
+    }
+
     return HomePlazaCrowd._(
       visitors: visitors,
       theme: theme,
@@ -1161,8 +1224,10 @@ final class HomePlazaCrowd {
       ..activeChatLine = identical(speaker, ex.b) ? line : null;
 
     if (!ex.isFarewell) {
-      if (!VrHomePlazaTutorial.isGuide(speaker.id)) speaker.ambientComment = line;
-      if (!VrHomePlazaTutorial.isGuide(listener.id)) {
+      if (!VrHomeExperienceGuides.isAnyGuide(speaker.id)) {
+        speaker.ambientComment = line;
+      }
+      if (!VrHomeExperienceGuides.isAnyGuide(listener.id)) {
         listener.ambientComment =
             'Estaba platicando con ${speaker.displayName}: «$line»';
       }
@@ -1216,6 +1281,8 @@ final class HomePlazaCrowd {
 
         final canStartChat =
             _activeExchanges.length < maxConcurrentExchanges &&
+            !VrHomeExperienceGuides.isExperienceGuide(a.id) &&
+            !VrHomeExperienceGuides.isExperienceGuide(b.id) &&
             !a.isChattingWithNpc &&
             !b.isChattingWithNpc &&
             !a.talkingToPlayer &&
@@ -1273,6 +1340,7 @@ final class HomePlazaCrowd {
     required bool isOverheardChat,
     required bool isActiveConversant,
     required bool speakingTts,
+    List<String> guideSteps = const [],
   }) {
     if (isOverheardChat) {
       return canTalkToVisitors
@@ -1287,11 +1355,17 @@ final class HomePlazaCrowd {
     if (speakingTts && VrHomePlazaTutorial.isGuide(targetId)) {
       return VrHomePlazaTutorial.speakingBubbleHint(liveComment);
     }
+    if (speakingTts && VrHomeExperienceGuides.isExperienceGuide(targetId)) {
+      return VrHomeExperienceGuides.speakingBubbleHint(guideSteps, liveComment);
+    }
     if (speakingTts) {
       return 'X · 🔇 Callar voz   ·   Y · 💬 Otra idea   ·   L · WordSphere';
     }
     if (VrHomePlazaTutorial.isGuide(targetId)) {
       return 'A · Tutorial   ·   X · Hablar';
+    }
+    if (VrHomeExperienceGuides.isExperienceGuide(targetId)) {
+      return 'A · Guía   ·   X · Hablar';
     }
     return 'A · Saludar   ·   X · Hablar   ·   L · WordSphere';
   }
@@ -1589,6 +1663,7 @@ final class HomePlazaCrowd {
       isOverheardChat: isOverheardChat,
       isActiveConversant: isActiveConversant,
       speakingTts: speakingTts,
+      guideSteps: target.guideSteps,
     );
     rasterizeBarkBubble(
       header,
@@ -1598,7 +1673,7 @@ final class HomePlazaCrowd {
       isThought: isThought,
       isSpeakingTts: speakingTts,
       isBusy: busy,
-      highContrast: VrHomePlazaTutorial.isGuide(target.id),
+      highContrast: VrHomeExperienceGuides.isAnyGuide(target.id),
     ).then((bitmap) {
       _barkPendingKeys.remove(key);
       if (_disposed || !_gpuMounted || epoch != _mountEpoch) return;

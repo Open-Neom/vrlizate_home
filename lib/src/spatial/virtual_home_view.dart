@@ -348,6 +348,16 @@ Future<VrWorldActionPanel3D> createVrHomeNpcDialoguePanel({
         label: VrHomePlazaTutorial.advancePanelLabel(displayBody),
         enabled: !busy && !listening,
         onPressed: () => onAction('tutorial_next'),
+      )
+    else if (VrHomeExperienceGuides.isExperienceGuide(npc.id))
+      VrWorldAction(
+        id: 'npc:guide_next',
+        label: VrHomeExperienceGuides.advancePanelLabel(
+          npc.guideSteps,
+          displayBody,
+        ),
+        enabled: !busy && !listening,
+        onPressed: () => onAction('guide_next'),
       ),
     VrWorldAction(
       id: 'npc:recommend',
@@ -2179,6 +2189,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       focusedNpcId: focusedNpc?.id,
       focusedNpcName: focusedNpc?.displayName,
       focusedNpcDistance: npcDist,
+      focusedNpcGuideSteps: focusedNpc?.guideSteps ?? const [],
       npcCurrentlyTalking:
           focusedNpc != null && _nativeTalkingNpc?.id == focusedNpc.id,
       npcLiveText: focusedNpc == null ? null : _activeNpcLiveText(focusedNpc.id),
@@ -2807,6 +2818,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             focusedNpcId: focusedNpcNow?.id,
             focusedNpcName: focusedNpcNow?.displayName,
             focusedNpcDistance: focusedNpcDist,
+            focusedNpcGuideSteps: focusedNpcNow?.guideSteps ?? const [],
             npcCurrentlyTalking:
                 focusedNpcNow != null &&
                 _nativeTalkingNpc?.id == focusedNpcNow.id,
@@ -4038,6 +4050,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (alreadyTalking) {
       if (VrHomePlazaTutorial.isGuide(visitor.id)) {
         _triggerNativeNpcBubbleAction(visitor, 'tutorial_next');
+      } else if (VrHomeExperienceGuides.isExperienceGuide(visitor.id)) {
+        _triggerNativeNpcBubbleAction(visitor, 'guide_next');
       } else {
         _cycleNativeNpcReply(visitor);
       }

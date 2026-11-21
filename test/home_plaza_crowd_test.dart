@@ -2,6 +2,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_avatar/vrlizate_avatar.dart';
+import 'package:vrlizate_home/src/spatial/home_room_identity.dart';
 import 'package:vrlizate_home/vrlizate_home_spatial.dart';
 import 'package:vrlizate_scene/vrlizate_scene.dart';
 
@@ -504,6 +505,108 @@ void main() {
         );
         expect(finalBubble.width, greaterThan(80));
         expect(finalBubble.height, greaterThan(40));
+      },
+    );
+
+    test(
+      'Experience Lobbies have official brand identities (EMXI, Gigmeout, Cyberneom) and dedicated contextual guide NPCs',
+      () {
+        final rooms = <VrHomeEcosystemRoom>[
+          ...VrHomeEcosystemRoom.defaults,
+          VrHomeEcosystemRoom.pdfReadingRoom,
+          VrHomeEcosystemRoom.famousMalls,
+          VrHomeEcosystemRoom.openSourceGames,
+          VrHomeEcosystemRoom.freeStreamingTv,
+        ];
+        final layout = HomeEcosystemLayout(
+          rooms,
+          topology: HomePlazaTopology.distributedCruciform,
+        );
+        final crowd = HomePlazaCrowd.plan(layout: layout);
+
+        // Brand palettes & distinct facade styles (not uniform grey boxes).
+        final emxiRoom = rooms.singleWhere((r) => r.id == 'emxi');
+        final gigmeoutRoom = rooms.singleWhere((r) => r.id == 'gigmeout');
+        final cyberneomRoom = rooms.singleWhere((r) => r.id == 'cyberneom');
+        final emxiId = HomeRoomIdentity.forRoom(emxiRoom);
+        final gigmeoutId = HomeRoomIdentity.forRoom(gigmeoutRoom);
+        final cyberneomId = HomeRoomIdentity.forRoom(cyberneomRoom);
+
+        expect(emxiRoom.accent, 0xFFC83232);
+        expect(emxiId.facade, 0xFF0F1B69);
+        expect(emxiId.canopy, 0xFF8C1419);
+        expect(emxiId.facadeStyle, HomeLobbyFacadeStyle.classicLibrary);
+
+        expect(gigmeoutRoom.accent, 0xFF4178FF);
+        expect(gigmeoutId.canopy, 0xFF2344A5);
+        expect(gigmeoutId.facadeStyle, HomeLobbyFacadeStyle.concertStage);
+
+        expect(cyberneomRoom.accent, 0xFF8C3CB4);
+        expect(cyberneomId.canopy, 0xFF6E288C);
+        expect(
+          cyberneomId.facadeStyle,
+          HomeLobbyFacadeStyle.meditationSanctuary,
+        );
+
+        // Every experience room gets a stationary dedicated Guide NPC!
+        final guides = crowd.visitors
+            .where((v) => VrHomeExperienceGuides.isExperienceGuide(v.id))
+            .toList();
+        expect(guides.length, rooms.length);
+        for (final room in rooms) {
+          final guide = crowd.visitorById(
+            VrHomeExperienceGuides.visitorIdForRoom(room.id),
+          );
+          expect(guide, isNotNull, reason: 'Missing guide for ${room.id}');
+          expect(guide!.walkSpeed, 0.0);
+          expect(guide.guideSteps, isNotEmpty);
+          expect(guide.nearestRoomTitle, room.title);
+          expect(
+            HomePlazaCrowd.resolveBarkActionHint(
+              targetId: guide.id,
+              liveComment: guide.ambientComment,
+              canTalkToVisitors: true,
+              isOverheardChat: false,
+              isActiveConversant: false,
+              speakingTts: false,
+              guideSteps: guide.guideSteps,
+            ),
+            contains('A · Guía'),
+          );
+        }
+
+        // Interaction resolver advertises A · Guía -> A · Siguiente -> A · Repetir.
+        final emxiGuide = crowd.visitorById('experience_guide_emxi')!;
+        final idleTarget = HomeWorldInteractionResolver.resolve(
+          focusedNpcId: emxiGuide.id,
+          focusedNpcName: emxiGuide.displayName,
+          focusedNpcDistance: 2.0,
+          focusedNpcGuideSteps: emxiGuide.guideSteps,
+          npcCurrentlyTalking: false,
+        );
+        expect(idleTarget?.primaryActionLabel, 'Guía');
+
+        final step1Target = HomeWorldInteractionResolver.resolve(
+          focusedNpcId: emxiGuide.id,
+          focusedNpcName: emxiGuide.displayName,
+          focusedNpcDistance: 2.0,
+          focusedNpcGuideSteps: emxiGuide.guideSteps,
+          npcCurrentlyTalking: true,
+          npcLiveText: emxiGuide.guideSteps.first,
+        );
+        expect(step1Target?.primaryActionLabel, 'Siguiente');
+
+        final lastTarget = HomeWorldInteractionResolver.resolve(
+          focusedNpcId: emxiGuide.id,
+          focusedNpcName: emxiGuide.displayName,
+          focusedNpcDistance: 2.0,
+          focusedNpcGuideSteps: emxiGuide.guideSteps,
+          npcCurrentlyTalking: true,
+          npcLiveText: emxiGuide.guideSteps.last,
+        );
+        expect(lastTarget?.primaryActionLabel, 'Repetir');
+
+        crowd.dispose();
       },
     );
   });
