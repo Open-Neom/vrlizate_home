@@ -24,6 +24,7 @@ import 'home_architecture_batch.dart';
 import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
 import 'home_room_identity.dart';
+import 'home_room_portal_immersion.dart';
 import 'home_plaza_crowd.dart';
 import 'home_surface_textures.dart';
 import 'home_showcase.dart';
@@ -92,16 +93,25 @@ class VirtualHomeWorldBuilder {
   _HomeElevationVariant? _elevationVariant;
   Future<void> _materialsReady = Future<void>.value();
   final List<HomeShowcase> _showcases = [];
+  final List<_RoomPortalRig> _roomPortals = [];
   HomePlazaCrowd? _crowd;
   VrAvatarAppearance? _avatarAppearance;
   final VrAnimatedWaterController _waterController = VrAnimatedWaterController(
     defaultTileScale: 3.2,
   );
   double? _lastWaterTickTime;
+  vm.Vector3? _baseFogColor;
+  double _baseFogDensity = 0.0030;
+  bool _immersionFogDirty = false;
+  String? _lastImmersionRoomId;
+  double _lastImmersionStrength = -1.0;
 
   /// Number of reflecting water surfaces driven by zero-allocation GPU normal
   /// cycling across Home Plaza & Famous Malls.
   int get animatedWaterMaterialCount => _waterController.materialCount;
+
+  /// Number of 3D sculpted spatial portal shrines built for ecosystem rooms.
+  int get portalShrineCount => _roomPortals.length;
 
   /// Shared zero-GC instanced stage for NPCs and remote multiplayer user avatars.
   VrPeerAvatarStage? get peerStage => _crowd?.peerStage;
@@ -248,6 +258,10 @@ class VirtualHomeWorldBuilder {
     _hoveredWaypoint = null;
     _exhibits.clear();
     _rooms.clear();
+    _roomPortals.clear();
+    _immersionFogDirty = false;
+    _lastImmersionRoomId = null;
+    _lastImmersionStrength = -1.0;
     _occluders.clear();
     _architecture.clear();
     _elevationVariant = null;
@@ -828,33 +842,220 @@ class VirtualHomeWorldBuilder {
   }
 
   void _setupEcosystem(Node root) {
+    if (ecosystemLayout.portals.isEmpty) return;
+
+    // Share lightweight portal geometries across every room shrine to keep GPU
+    // memory tiny while replacing flat wall TV-boards with true 3D gateways.
+    final jambGeo = CuboidGeometry(vm.Vector3(0.22, 2.94, 0.28));
+    final lintelGeo = CuboidGeometry(vm.Vector3(2.60, 0.24, 0.34));
+    final stepGeo = CuboidGeometry(vm.Vector3(2.48, 0.10, 0.76));
+    final stripGeo = CuboidGeometry(vm.Vector3(0.045, 2.72, 0.05));
+    final membraneGeo = CuboidGeometry(vm.Vector3(2.06, 2.76, 0.08));
+    final outerRingGeo = RingGeometry(
+      innerRadius: 0.78,
+      outerRadius: 0.88,
+      segments: 32,
+    );
+    final innerRingGeo = RingGeometry(
+      innerRadius: 0.48,
+      outerRadius: 0.56,
+      segments: 28,
+    );
+    final sphereCoreGeo = SphereGeometry(radius: 0.26, segments: 20, rings: 14);
+    final crystalCoreGeo = CuboidGeometry(vm.Vector3(0.32, 0.32, 0.32));
+    final barCenterGeo = CuboidGeometry(vm.Vector3(0.11, 0.52, 0.11));
+    final barSideGeo = CuboidGeometry(vm.Vector3(0.10, 0.34, 0.10));
+
     for (final portal in ecosystemLayout.portals) {
       final room = portal.room;
-      final accent = _matte(
-        Color.lerp(Color(room.accent), Colors.black, .58)!.toARGB32(),
-        roughness: .38,
-        metallic: .35,
-        emissiveBoost: .06,
+      final identity = HomeRoomIdentity.forRoom(room);
+      final glowColor = Color(identity.glow);
+      final glowR = _linearChannel(glowColor.r);
+      final glowG = _linearChannel(glowColor.g);
+      final glowB = _linearChannel(glowColor.b);
+
+      final gateway = Node(name: 'ecosystem_${room.id}_portal_gateway')
+        ..localTransform = (vm.Matrix4.translationValues(
+          portal.terminalX,
+          0,
+          portal.terminalZ,
+        )..rotateY(portal.yaw));
+      root.add(gateway);
+
+      final frameMat = _matte(
+        Color.lerp(Color(identity.facade), const Color(0xFF1A2232), 0.32)!
+            .toARGB32(),
+        roughness: 0.34,
+        metallic: 0.52,
       );
-      final terminal =
-          Node(
-              name: 'ecosystem_${room.id}_terminal',
-              mesh: Mesh(
-                CuboidGeometry(
-                  vm.Vector3(portal.terminalWidth, 1.45, portal.terminalDepth),
-                ),
-                accent,
-              ),
-            )
-            ..localTransform = vm.Matrix4.translationValues(
-              portal.terminalX,
-              1.75,
-              portal.terminalZ,
-            );
-      root.add(terminal);
-      _rooms[terminal] = room;
-      // Architectural furniture carries each room's silhouette. Interaction
-      // stays on its clearly labeled terminal, separate from the static batch.
+      final stepMat = _matte(
+        Color.lerp(Color(identity.canopy), const Color(0xFF141B29), 0.45)!
+            .toARGB32(),
+        roughness: 0.24,
+        metallic: 0.38,
+      );
+      final stripMat = _matte(
+        identity.glow,
+        roughness: 0.20,
+        metallic: 0.25,
+        emissiveBoost: 0.42,
+      );
+      final membraneMat = _matte(
+        Color.lerp(Color(identity.glow), const Color(0xFF060B16), 0.78)!
+            .toARGB32(),
+        roughness: 0.08,
+        metallic: 0.32,
+        emissiveBoost: 0.24,
+      );
+      final ringMat = _matte(
+        identity.glow,
+        roughness: 0.18,
+        metallic: 0.45,
+        emissiveBoost: 0.48,
+      );
+      final coreMat = _matte(
+        Color.lerp(Color(identity.glow), Colors.white, 0.18)!.toARGB32(),
+        roughness: 0.16,
+        metallic: 0.28,
+        emissiveBoost: 0.55,
+      );
+
+      Node addPart(
+        String suffix,
+        Geometry geo,
+        PhysicallyBasedMaterial mat,
+        vm.Matrix4 transform, {
+        bool selectable = false,
+      }) {
+        final node = Node(
+          name: 'ecosystem_${room.id}_$suffix',
+          mesh: Mesh(geo, mat),
+        )
+          ..localTransform = transform
+          ..shadowCastingMode = ShadowCastingMode.off
+          ..raycastable = selectable;
+        gateway.add(node);
+        if (selectable) _rooms[node] = room;
+        return node;
+      }
+
+      // 1. Recessed architectural portal surround (left/right jambs + crown + step)
+      for (final side in const [-1.0, 1.0]) {
+        addPart(
+          'portal_jamb_${side < 0 ? 'l' : 'r'}',
+          jambGeo,
+          frameMat,
+          vm.Matrix4.translationValues(side * 1.16, 1.47, 0.08),
+          selectable: true,
+        );
+        addPart(
+          'portal_glow_strip_${side < 0 ? 'l' : 'r'}',
+          stripGeo,
+          stripMat,
+          vm.Matrix4.translationValues(side * 1.03, 1.47, 0.18),
+        );
+      }
+      addPart(
+        'portal_lintel',
+        lintelGeo,
+        frameMat,
+        vm.Matrix4.translationValues(0, 3.04, 0.10),
+        selectable: true,
+      );
+      addPart(
+        'portal_threshold_step',
+        stepGeo,
+        stepMat,
+        vm.Matrix4.translationValues(0, 0.05, 0.34),
+      );
+
+      // 2. Interactive recessed luminous portal membrane (preserves canonical
+      // `ecosystem_<id>_terminal` name for gaze/laser/touch selection).
+      addPart(
+        'terminal',
+        membraneGeo,
+        membraneMat,
+        vm.Matrix4.translationValues(0, 1.48, 0.02),
+        selectable: true,
+      );
+
+      // 3. Dual counter-rotating vertical portal aperture rings facing `+Z`.
+      final outerRing = addPart(
+        'portal_ring_outer',
+        outerRingGeo,
+        ringMat,
+        vm.Matrix4.translationValues(0, 1.54, 0.14)..rotateX(math.pi / 2),
+      );
+      final innerRing = addPart(
+        'portal_ring_inner',
+        innerRingGeo,
+        ringMat,
+        vm.Matrix4.translationValues(0, 1.54, 0.21)..rotateX(math.pi / 2),
+      );
+
+      // 4. Sculpted floating thematic emblem core (responds as user walks in).
+      final coreRoot = Node(name: 'ecosystem_${room.id}_portal_core')
+        ..localTransform = vm.Matrix4.translationValues(0, 1.54, 0.30);
+      gateway.add(coreRoot);
+
+      void addCoreMesh(String suffix, Geometry geo, vm.Matrix4 transform) {
+        final meshNode = Node(
+          name: 'ecosystem_${room.id}_core_$suffix',
+          mesh: Mesh(geo, coreMat),
+        )
+          ..localTransform = transform
+          ..shadowCastingMode = ShadowCastingMode.off
+          ..raycastable = true;
+        coreRoot.add(meshNode);
+        _rooms[meshNode] = room;
+      }
+
+      switch (identity.facadeStyle) {
+        case HomeLobbyFacadeStyle.concertStage:
+          addCoreMesh('eq_center', barCenterGeo, vm.Matrix4.identity());
+          addCoreMesh(
+            'eq_left',
+            barSideGeo,
+            vm.Matrix4.translationValues(-0.18, -0.04, 0),
+          );
+          addCoreMesh(
+            'eq_right',
+            barSideGeo,
+            vm.Matrix4.translationValues(0.18, -0.04, 0),
+          );
+        case HomeLobbyFacadeStyle.cinemaMarquee:
+        case HomeLobbyFacadeStyle.makerArcade:
+          addCoreMesh(
+            'diamond',
+            crystalCoreGeo,
+            vm.Matrix4.identity()
+              ..rotateX(math.pi / 4)
+              ..rotateZ(math.pi / 4),
+          );
+        case HomeLobbyFacadeStyle.classicLibrary:
+        case HomeLobbyFacadeStyle.meditationSanctuary:
+        case HomeLobbyFacadeStyle.communityLounge:
+        case HomeLobbyFacadeStyle.studioAtelier:
+          addCoreMesh('orb', sphereCoreGeo, vm.Matrix4.identity());
+      }
+
+      _roomPortals.add(
+        _RoomPortalRig(
+          roomId: room.id,
+          glowR: glowR,
+          glowG: glowG,
+          glowB: glowB,
+          membraneMaterial: membraneMat,
+          ringMaterial: ringMat,
+          coreMaterial: coreMat,
+          stripMaterial: stripMat,
+          outerRing: outerRing,
+          innerRing: innerRing,
+          coreRoot: coreRoot,
+          portalX: portal.terminalX,
+          portalZ: portal.terminalZ,
+        ),
+      );
     }
   }
 
@@ -1182,58 +1383,52 @@ class VirtualHomeWorldBuilder {
         _exhibits[label.node] = exhibit;
       }
       for (final portal in ecosystemLayout.portals) {
-        final identity = HomeRoomIdentity.forPurpose(portal.room.purpose);
+        final identity = HomeRoomIdentity.forRoom(portal.room);
         final isForLease = portal.room.isForLease;
         final doorSubtitle =
             portal.room.doorBadge ??
             (isForLease
                 ? '★ EN RENTA · TU DOMINIO .COM EN VR'
                 : identity.category);
-        final terminalAction =
-            portal.room.terminalActionLabel ??
-            (isForLease ? 'A · Visualizar tu dominio en VR' : 'A · Explorar en VR');
-        for (final atDoor in const [true, false]) {
-          final label = await _createRoomSign(
-            atDoor
-                ? '${portal.room.title}\n$doorSubtitle'
-                : '${portal.room.title}\n$terminalAction',
-            height: atDoor ? .54 : .58,
-            maxWorldWidth: atDoor ? 3.24 : 2.14,
-            maxLines: 2,
-            maxWidthPx: 1700,
-            name: 'ecosystem_${portal.room.id}_${atDoor ? 'sign' : 'action'}',
-            forLeaseStyle: isForLease,
-          );
-          if (generation != _generation) return;
-          label.node.localTransform =
-              vm.Matrix4.translationValues(
-                  atDoor ? portal.signX : portal.terminalX,
-                  atDoor ? 3.68 : 1.85,
-                  atDoor ? portal.signZ : portal.terminalZ,
+        // Exterior architectural doorway marquee only — interior rooms use
+        // sculpted animated 3D portal gateways + progressive immersion instead
+        // of flat wall TV-screen text blocks.
+        final doorSign = await _createRoomSign(
+          '${portal.room.title}\n$doorSubtitle',
+          height: .54,
+          maxWorldWidth: 3.24,
+          maxLines: 2,
+          maxWidthPx: 1700,
+          name: 'ecosystem_${portal.room.id}_sign',
+          forLeaseStyle: isForLease,
+        );
+        if (generation != _generation) return;
+        doorSign.node
+          ..localTransform =
+              (vm.Matrix4.translationValues(
+                  portal.signX,
+                  3.68,
+                  portal.signZ,
                 )
                 ..rotateY(portal.yaw)
                 ..translateByVector3(vm.Vector3(0, 0, .16))
                 ..rotateX(math.pi / 2)
-                ..scaleByVector3(vm.Vector3(-1, 1, 1));
-          root.add(label.node);
-          if (!atDoor) {
-            _rooms[label.node] = portal.room;
-          } else {
-            label.node.raycastable = false;
-          }
-        }
+                ..scaleByVector3(vm.Vector3(-1, 1, 1)))
+          ..raycastable = false
+          ..shadowCastingMode = ShadowCastingMode.off;
+        root.add(doorSign.node);
+
         // For-lease storefronts also mount a crisp commercial vitrine sign right
-        // beside the doorway so passersby immediately recognize rentable VR
-        // domain spaces from the promenade.
+        // beside the exterior doorway so passersby recognize rentable spaces.
         if (isForLease) {
           final codeLabel = portal.room.boothCode != null
               ? ' · ${portal.room.boothCode}'
               : '';
           final windowSign = await _createRoomSign(
-            '★ EN RENTA$codeLabel ★\nTU DOMINIO .COM EN VR\nA · Probar tu web o .vrlz aquí',
-            height: .68,
-            maxWorldWidth: 1.48,
-            maxLines: 3,
+            '★ EN RENTA$codeLabel ★\nTU DOMINIO .COM EN VR',
+            height: .56,
+            maxWorldWidth: 1.44,
+            maxLines: 2,
             maxWidthPx: 1100,
             name: 'ecosystem_${portal.room.id}_window_lease_sign',
             forLeaseStyle: true,
@@ -1246,41 +1441,17 @@ class VirtualHomeWorldBuilder {
           final wz = portal.isNorthSouth
               ? portal.signZ
               : portal.signZ + offset;
-          windowSign.node.localTransform =
-              vm.Matrix4.translationValues(wx, 1.56, wz)
-                ..rotateY(portal.yaw)
-                ..translateByVector3(vm.Vector3(0, 0, .28))
-                ..rotateX(math.pi / 2)
-                ..scaleByVector3(vm.Vector3(-1, 1, 1));
+          windowSign.node
+            ..localTransform =
+                (vm.Matrix4.translationValues(wx, 1.56, wz)
+                  ..rotateY(portal.yaw)
+                  ..translateByVector3(vm.Vector3(0, 0, .28))
+                  ..rotateX(math.pi / 2)
+                  ..scaleByVector3(vm.Vector3(-1, 1, 1)))
+            ..shadowCastingMode = ShadowCastingMode.off;
           root.add(windowSign.node);
           _rooms[windowSign.node] = portal.room;
         }
-        // Public room proposal stays on its wall in both eyes. It is not a
-        // claim that a remote catalog/account has already been connected.
-        final proposal = await _createRoomSign(
-          portal.room.description,
-          height: .38,
-          maxWorldWidth: 2.5,
-          maxLines: 3,
-          maxWidthPx: 1500,
-          name: 'ecosystem_${portal.room.id}_proposal',
-          forLeaseStyle: isForLease,
-        );
-        if (generation != _generation) return;
-        proposal.node
-          ..raycastable = false
-          ..shadowCastingMode = ShadowCastingMode.off
-          ..localTransform =
-              (vm.Matrix4.translationValues(
-                  portal.terminalX,
-                  2.675,
-                  portal.terminalZ,
-                )
-                ..rotateY(portal.yaw)
-                ..translateByVector3(vm.Vector3(0, 0, .17))
-                ..rotateX(math.pi / 2)
-                ..scaleByVector3(vm.Vector3(-1, 1, 1)));
-        root.add(proposal.node);
       }
       if (includeLobbyBackdrop) {
         if (ecosystemLayout.portals.isNotEmpty) {
@@ -1436,6 +1607,10 @@ class VirtualHomeWorldBuilder {
     _environmentRoot = null;
     _exhibits.clear();
     _rooms.clear();
+    _roomPortals.clear();
+    _immersionFogDirty = false;
+    _lastImmersionRoomId = null;
+    _lastImmersionStrength = -1.0;
     _occluders.clear();
     _architecture.clear();
     _elevationVariant = null;
@@ -1488,10 +1663,13 @@ class VirtualHomeWorldBuilder {
         equirectWidth: 256,
       )
       ..environmentIntensity = 0.82;
+    _baseFogColor = sky.horizonColor.clone();
+    _baseFogDensity = isMidnight ? 0.0042 : 0.0030;
+    _immersionFogDirty = false;
     VrAtmosphericFogProfile(
       enabled: true,
       color: sky.horizonColor,
-      density: isMidnight ? 0.0042 : 0.0030,
+      density: _baseFogDensity,
       maxOpacity: 0.42,
       heightFalloff: 0.045,
       cutoffDistance: 220.0,
@@ -1620,6 +1798,7 @@ class VirtualHomeWorldBuilder {
     String? activeTalkingNpcText,
     bool activeNpcSpeakingTts = false,
     bool activeNpcBusy = false,
+    HomeRoomPortalImmersionSnapshot? activeImmersion,
   }) {
     if (time.isFinite) {
       final prev = _lastWaterTickTime;
@@ -1627,7 +1806,13 @@ class VirtualHomeWorldBuilder {
       if (prev != null && time > prev) {
         _waterController.update(time - prev);
       }
+      _animateRoomPortals(
+        time,
+        eyePosition: eyePosition,
+        activeImmersion: activeImmersion,
+      );
     }
+    _applyImmersionAtmosphere(activeImmersion);
     if (eyePosition != null) observe(eyePosition);
     _crowd?.tick(
       time,
@@ -1645,6 +1830,140 @@ class VirtualHomeWorldBuilder {
     _hoveredWaypoint?.material.emissiveFactor.setValues(0, 0, 0, 1);
     _hoveredWaypoint = hoveredWaypoint;
     hoveredWaypoint?.material.emissiveFactor.setValues(0.06, 0.09, 0.1, 1);
+  }
+
+  void _animateRoomPortals(
+    double time, {
+    vm.Vector3? eyePosition,
+    HomeRoomPortalImmersionSnapshot? activeImmersion,
+  }) {
+    if (_roomPortals.isEmpty) return;
+    final activeId = activeImmersion?.portal.room.id;
+    for (final rig in _roomPortals) {
+      final isActive = activeId != null && rig.roomId == activeId;
+      if (!isActive && eyePosition != null) {
+        final dx = rig.portalX - eyePosition.x;
+        final dz = rig.portalZ - eyePosition.z;
+        if (dx * dx + dz * dz > 26.0 * 26.0) continue;
+      }
+      final depth = isActive ? activeImmersion!.depth : 0.0;
+      final aura = isActive ? activeImmersion!.auraIntensity : 0.0;
+      final spinSpeed = isActive ? activeImmersion!.ringSpinMultiplier : 1.0;
+      final scale = isActive ? activeImmersion!.portalScale : 1.0;
+      final pulse = 0.5 + 0.5 * math.sin(time * (1.8 + depth * 3.0));
+
+      rig.outerRing.localTransform =
+          vm.Matrix4.translationValues(0, 1.54, 0.14 + depth * 0.05)
+            ..rotateX(math.pi / 2)
+            ..rotateY(time * 0.35 * spinSpeed)
+            ..scaleByDouble(scale, scale, scale, 1.0);
+      rig.outerRing.markTransformDirty();
+
+      final innerScale = scale * (0.98 + pulse * 0.04);
+      rig.innerRing.localTransform =
+          vm.Matrix4.translationValues(0, 1.54, 0.21 + depth * 0.08)
+            ..rotateX(math.pi / 2)
+            ..rotateY(-time * 0.58 * spinSpeed)
+            ..scaleByDouble(innerScale, innerScale, innerScale, 1.0);
+      rig.innerRing.markTransformDirty();
+
+      final bobY = 1.54 + math.sin(time * (1.6 + depth * 2.0)) * 0.07;
+      final coreScale = 1.0 + depth * 0.22 + pulse * 0.04;
+      rig.coreRoot.localTransform =
+          vm.Matrix4.translationValues(0, bobY, 0.30 + depth * 0.10)
+            ..rotateY(time * (0.65 + depth * 1.9))
+            ..rotateX(math.sin(time * 0.9) * 0.14)
+            ..scaleByDouble(coreScale, coreScale, coreScale, 1.0);
+      rig.coreRoot.markTransformDirty();
+
+      final membraneBoost = 0.22 + aura * 0.85 + pulse * 0.08;
+      final ringBoost = 0.45 + aura * 0.95 + pulse * 0.14;
+      final coreBoost = 0.55 + aura * 1.10 + pulse * 0.16;
+      final stripBoost = 0.38 + aura * 0.80;
+
+      rig.membraneMaterial.emissiveFactor.setValues(
+        rig.glowR * membraneBoost,
+        rig.glowG * membraneBoost,
+        rig.glowB * membraneBoost,
+        1,
+      );
+      rig.ringMaterial.emissiveFactor.setValues(
+        rig.glowR * ringBoost,
+        rig.glowG * ringBoost,
+        rig.glowB * ringBoost,
+        1,
+      );
+      rig.coreMaterial.emissiveFactor.setValues(
+        rig.glowR * coreBoost,
+        rig.glowG * coreBoost,
+        rig.glowB * coreBoost,
+        1,
+      );
+      rig.stripMaterial.emissiveFactor.setValues(
+        rig.glowR * stripBoost,
+        rig.glowG * stripBoost,
+        rig.glowB * stripBoost,
+        1,
+      );
+    }
+  }
+
+  void _applyImmersionAtmosphere(
+    HomeRoomPortalImmersionSnapshot? activeImmersion,
+  ) {
+    final scene = _scene;
+    final baseColor = _baseFogColor;
+    if (scene == null || baseColor == null) return;
+
+    final strength = activeImmersion?.fogBlendStrength ?? 0.0;
+    final roomId = activeImmersion?.portal.room.id;
+    if (strength <= 0.01) {
+      if (!_immersionFogDirty) return;
+      _immersionFogDirty = false;
+      _lastImmersionRoomId = null;
+      _lastImmersionStrength = 0.0;
+      final isMidnight = theme.id == 'midnight';
+      VrAtmosphericFogProfile(
+        enabled: true,
+        color: baseColor,
+        density: _baseFogDensity,
+        maxOpacity: 0.42,
+        heightFalloff: 0.045,
+        cutoffDistance: 220.0,
+        skyColorInfluence: 0.24,
+        sunInScatter: isMidnight ? 0.08 : 0.16,
+      ).applyTo(scene);
+      return;
+    }
+
+    if (roomId == _lastImmersionRoomId &&
+        (strength - _lastImmersionStrength).abs() < 0.03) {
+      return;
+    }
+    _immersionFogDirty = true;
+    _lastImmersionRoomId = roomId;
+    _lastImmersionStrength = strength;
+
+    final accent = activeImmersion!.accentColor;
+    final ar = _linearChannel(accent.r);
+    final ag = _linearChannel(accent.g);
+    final ab = _linearChannel(accent.b);
+    final tintMix = (strength * 0.58).clamp(0.0, 0.58);
+    final fogColor = vm.Vector3(
+      baseColor.x + (ar - baseColor.x) * tintMix,
+      baseColor.y + (ag - baseColor.y) * tintMix,
+      baseColor.z + (ab - baseColor.z) * tintMix,
+    );
+    VrAtmosphericFogProfile(
+      enabled: true,
+      color: fogColor,
+      density: _baseFogDensity + strength * 0.012,
+      maxOpacity: 0.42 + strength * 0.24,
+      heightFalloff: 0.045,
+      cutoffDistance: 220.0 - strength * 120.0,
+      skyColorInfluence: 0.24 * (1.0 - strength * 0.5),
+      sunInScatter: 0.12 + strength * 0.10,
+    ).applyTo(scene);
   }
 
   /// Alias for consumers that use update rather than Home's existing tick.
@@ -1781,4 +2100,36 @@ final class _PooledPointLight {
 
   final Node node;
   final PointLight light;
+}
+
+final class _RoomPortalRig {
+  const _RoomPortalRig({
+    required this.roomId,
+    required this.glowR,
+    required this.glowG,
+    required this.glowB,
+    required this.membraneMaterial,
+    required this.ringMaterial,
+    required this.coreMaterial,
+    required this.stripMaterial,
+    required this.outerRing,
+    required this.innerRing,
+    required this.coreRoot,
+    required this.portalX,
+    required this.portalZ,
+  });
+
+  final String roomId;
+  final double glowR;
+  final double glowG;
+  final double glowB;
+  final PhysicallyBasedMaterial membraneMaterial;
+  final PhysicallyBasedMaterial ringMaterial;
+  final PhysicallyBasedMaterial coreMaterial;
+  final PhysicallyBasedMaterial stripMaterial;
+  final Node outerRing;
+  final Node innerRing;
+  final Node coreRoot;
+  final double portalX;
+  final double portalZ;
 }

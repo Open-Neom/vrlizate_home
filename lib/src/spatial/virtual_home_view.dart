@@ -18,6 +18,7 @@ import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
 import 'home_peer_presence.dart';
 import 'home_plaza_crowd.dart';
+import 'home_room_portal_immersion.dart';
 import 'vr_home_plaza_tutorial.dart';
 import 'home_spatial_metrics.dart';
 import 'home_walk_space.dart';
@@ -587,6 +588,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   final ValueNotifier<String?> _contextualActionPrompt = ValueNotifier<String?>(
     null,
   );
+  final ValueNotifier<HomeRoomPortalImmersionSnapshot?> _portalImmersion =
+      ValueNotifier<HomeRoomPortalImmersionSnapshot?>(null);
+  String? _autoPortalCooldownRoomId;
+  String? _lastImmersionSoundRoomId;
+  double _portalCoreDwellSeconds = 0.0;
   Listenable? _npcChanges;
   Timer? _npcRefreshTimer;
   bool _npcPanelBuilding = false;
@@ -2254,11 +2260,16 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           _onSelect(target.hitNode!);
         }
       case HomeInteractiveObjectKind.portalRoom:
-        if (target.hitNode != null) {
-          _onSelect(target.hitNode!);
-        } else if (target.room != null) {
+        final room =
+            target.room ??
+            (target.hitNode == null
+                ? null
+                : _worldBuilder.roomFor(target.hitNode!));
+        if (room != null) {
           _bindings.onSound?.call(VrHomeSound.open);
-          unawaited(_enterRoomSpaceDirectly(target.room!));
+          unawaited(_enterRoomSpaceDirectly(room));
+        } else if (target.hitNode != null) {
+          _onSelect(target.hitNode!);
         }
     }
   }
@@ -2272,19 +2283,18 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     return null;
   }
 
-  static bool _isDirectEntryRoomAction(String actionId) =>
-      actionId == 'enter' ||
-      actionId == 'preview_domain' ||
-      actionId == 'tour_malls' ||
-      actionId == 'import_vrlz' ||
-      actionId == 'live_epg' ||
-      actionId == 'open_cinema' ||
-      actionId.startsWith('enter_') ||
-      actionId.startsWith('launch_') ||
-      actionId.startsWith('mall_');
+  static bool _isDirectEntryRoomAction(
+    String actionId, {
+    String? roomId,
+  }) => HomeRoomPortalImmersion.isDirectEntryAction(actionId, roomId: roomId);
+
+  static bool _portalCanAutoEnter(VrHomeEcosystemRoom room) =>
+      HomeRoomPortalImmersion.canAutoEnterRoom(room);
 
   Future<void> _enterRoomSpaceDirectly(VrHomeEcosystemRoom room) async {
     if (!mounted || !_foreground || _isEnteringDemo || _isDemoActive) return;
+    _autoPortalCooldownRoomId = room.id;
+    _portalCoreDwellSeconds = 0.0;
     final routeId = room.targetRouteId?.trim();
     if (routeId != null && routeId.isNotEmpty) {
       _openDemoById(routeId, room.title);
@@ -2296,17 +2306,81 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         final presentation = await onRoomAction(room, null);
         if (!mounted || _isDemoActive || _isEnteringDemo) return;
         for (final action in presentation.actions) {
-          if (action.enabled && _isDirectEntryRoomAction(action.id)) {
+          if (action.enabled &&
+              _isDirectEntryRoomAction(action.id, roomId: room.id)) {
             await onRoomAction(room, action.id);
             return;
           }
         }
       } catch (_) {
-        // Fall through to the standard room panel below.
+        // Fall through to the standard room panel below only if direct action
+        // resolution fails unexpectedly.
       }
     }
     if (mounted && !_isDemoActive && !_isEnteringDemo) {
       await _openEcosystemRoom(room);
+    }
+  }
+
+  void _updatePortalImmersion(
+    HomeRoomPortalImmersionSnapshot? immersion,
+    double frameDt,
+  ) {
+    final prev = _portalImmersion.value;
+    final roomId = immersion?.portal.room.id;
+    final prevRoomId = prev?.portal.room.id;
+    if (immersion == null) {
+      _portalCoreDwellSeconds = 0.0;
+      _lastImmersionSoundRoomId = null;
+      _autoPortalCooldownRoomId = null;
+      if (prev != null) _portalImmersion.value = null;
+      return;
+    }
+
+    if (roomId != prevRoomId ||
+        (immersion.depth - (prev?.depth ?? -1.0)).abs() >= 0.015 ||
+        immersion.insideRoom != (prev?.insideRoom ?? false)) {
+      _portalImmersion.value = immersion;
+    }
+
+    if (!immersion.insideRoom) {
+      _portalCoreDwellSeconds = 0.0;
+      if (_lastImmersionSoundRoomId == roomId) {
+        _lastImmersionSoundRoomId = null;
+      }
+      if (_autoPortalCooldownRoomId == roomId) {
+        _autoPortalCooldownRoomId = null;
+      }
+      return;
+    }
+
+    // Gentle spatial welcome chime once when stepping across the room archway.
+    if (_lastImmersionSoundRoomId != roomId) {
+      _lastImmersionSoundRoomId = roomId;
+      _bindings.onSound?.call(VrHomeSound.hover);
+    }
+
+    // Clear post-return re-entry guard once the viewer steps back out of the
+    // portal core (< 55% depth).
+    if (_autoPortalCooldownRoomId == roomId && immersion.depth < 0.55) {
+      _autoPortalCooldownRoomId = null;
+    }
+
+    // Walking all the way into the glowing portal core seamlessly carries the
+    // visitor into the destination world without an extra confirmation menu.
+    final room = immersion.portal.room;
+    if (immersion.phase == HomeRoomImmersionPhase.portalCore &&
+        _autoPortalCooldownRoomId != roomId &&
+        _portalCanAutoEnter(room)) {
+      _portalCoreDwellSeconds += frameDt;
+      if (_portalCoreDwellSeconds >= 0.42) {
+        _portalCoreDwellSeconds = 0.0;
+        _autoPortalCooldownRoomId = roomId;
+        _bindings.onSound?.call(VrHomeSound.open);
+        unawaited(_enterRoomSpaceDirectly(room));
+      }
+    } else {
+      _portalCoreDwellSeconds = 0.0;
     }
   }
 
@@ -2705,6 +2779,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _npcChanges?.removeListener(_npcStateChanged);
     _npcMicrophone.dispose();
     _contextualActionPrompt.dispose();
+    _portalImmersion.dispose();
     _npcRefreshTimer?.cancel();
     _npcSession++;
     _npcGeneration++;
@@ -3070,6 +3145,18 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
     final activeNpcId = _nativeTalkingNpc?.id ?? _activeNpc?.id;
     final activeNpcText = _activeNpcLiveText(activeNpcId);
+    final immersion =
+        (_hasWorldModal || _isDemoActive || _isEnteringDemo || !_hudHidden)
+        ? null
+        : HomeRoomPortalImmersion.evaluate(
+            eyeX: _rig.eyeCenter.x,
+            eyeZ: _rig.eyeCenter.z,
+            portals: _worldBuilder.ecosystemLayout.portals,
+          );
+    _updatePortalImmersion(
+      immersion,
+      dt.isFinite ? dt.clamp(0.0, 0.1) : 0.0,
+    );
     _worldBuilder.tick(
       _time,
       eyePosition: _rig.eyeCenter,
@@ -3087,6 +3174,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           activeNpcId != null && (_bindings.npcSpeakingTts?.call() ?? false),
       activeNpcBusy:
           activeNpcId != null && (_bindings.npcBusy?.call() ?? false),
+      activeImmersion: immersion,
     );
     _itzliPanel?.update(dt);
     _roomPanel?.update(dt);
@@ -3471,7 +3559,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _bindings.onSound?.call(VrHomeSound.open);
     final room = _worldBuilder.roomFor(node);
     if (room != null) {
-      unawaited(_openEcosystemRoom(room));
+      unawaited(_enterRoomSpaceDirectly(room));
       return;
     }
     final exhibit = _worldBuilder.exhibitFor(node);
@@ -4573,6 +4661,15 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                   onTick: _tick,
                 ),
 
+              // 1b. Progressive spatial portal immersion aura ("entrándose cada vez más")
+              // as the viewer steps deeper inside an experience pavilion.
+              if (_homeSurfaceActive && !_hasWorldModal && _hudHidden)
+                Positioned.fill(
+                  child: _RoomPortalImmersionOverlay(
+                    immersion: _portalImmersion,
+                  ),
+                ),
+
               // 2. Single 2D preparation status, hidden while wearing the visor.
               if (_homeSurfaceActive &&
                   _hudHidden &&
@@ -4593,42 +4690,98 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                               if (prompt == null || prompt.isEmpty) {
                                 return const SizedBox.shrink();
                               }
-                              return StereoHudOverlay(
-                                alignment: Alignment.bottomCenter,
-                                padding: const EdgeInsets.only(bottom: 14),
-                                child: Container(
-                                  key: const ValueKey('vr_contextual_action_pill'),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xCC091224),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: widget.theme.accent.withValues(alpha: 0.72),
-                                      width: 1.15,
-                                    ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x66000000),
-                                        blurRadius: 12,
+                              return ValueListenableBuilder<
+                                HomeRoomPortalImmersionSnapshot?
+                              >(
+                                valueListenable: _portalImmersion,
+                                builder: (context, immersion, _) {
+                                  final inPortal =
+                                      immersion != null && immersion.insideRoom;
+                                  final pillAccent = inPortal
+                                      ? immersion.accentColor
+                                      : widget.theme.accent;
+                                  return StereoHudOverlay(
+                                    alignment: Alignment.bottomCenter,
+                                    padding: const EdgeInsets.only(bottom: 14),
+                                    child: Container(
+                                      key: const ValueKey(
+                                        'vr_contextual_action_pill',
                                       ),
-                                    ],
-                                  ),
-                                  child: Text(
-                                    prompt,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Color(0xFFF8FAFC),
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.2,
-                                      decoration: TextDecoration.none,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xCC091224),
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: pillAccent.withValues(
+                                            alpha: inPortal
+                                                ? (0.65 +
+                                                      immersion.auraIntensity *
+                                                          0.35)
+                                                : 0.72,
+                                          ),
+                                          width: inPortal ? 1.35 : 1.15,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: inPortal
+                                                ? pillAccent.withValues(
+                                                    alpha:
+                                                        0.22 +
+                                                        immersion
+                                                                .auraIntensity *
+                                                            0.30,
+                                                  )
+                                                : const Color(0x66000000),
+                                            blurRadius: inPortal ? 16 : 12,
+                                          ),
+                                        ],
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            prompt,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Color(0xFFF8FAFC),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.2,
+                                              decoration: TextDecoration.none,
+                                            ),
+                                          ),
+                                          if (inPortal) ...[
+                                            const SizedBox(height: 4),
+                                            SizedBox(
+                                              width: 120,
+                                              height: 2.5,
+                                              child: ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                child: LinearProgressIndicator(
+                                                  value: immersion.depth.clamp(
+                                                    0.0,
+                                                    1.0,
+                                                  ),
+                                                  backgroundColor: Colors.white
+                                                      .withValues(alpha: 0.14),
+                                                  valueColor:
+                                                      AlwaysStoppedAnimation<
+                                                        Color
+                                                      >(pillAccent),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                  );
+                                },
                               );
                             },
                           ),
@@ -4714,4 +4867,119 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           content,
     );
   }
+}
+
+/// Stereo-safe peripheral immersion aura that builds smoothly as the viewer
+/// steps deeper inside an experience room toward its 3D luminous portal arch.
+/// Leaves the center of vision 100% clear so the sculpted 3D portal gateway
+/// ahead remains sharp and unobstructed.
+class _RoomPortalImmersionOverlay extends StatelessWidget {
+  const _RoomPortalImmersionOverlay({required this.immersion});
+
+  final ValueListenable<HomeRoomPortalImmersionSnapshot?> immersion;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ValueListenableBuilder<HomeRoomPortalImmersionSnapshot?>(
+        valueListenable: immersion,
+        builder: (context, snapshot, _) {
+          if (snapshot == null || snapshot.auraIntensity <= 0.01) {
+            return const SizedBox.shrink();
+          }
+          return ValueListenableBuilder<bool>(
+            valueListenable: vrHandheldConsoleMode,
+            builder: (context, isHandheld, _) {
+              Widget paintEye() => CustomPaint(
+                painter: _RoomPortalImmersionPainter(
+                  accentColor: snapshot.accentColor,
+                  depth: snapshot.depth,
+                  auraIntensity: snapshot.auraIntensity,
+                ),
+                size: Size.infinite,
+              );
+
+              if (isHandheld) {
+                return SizedBox.expand(child: paintEye());
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: paintEye()),
+                  Expanded(child: paintEye()),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _RoomPortalImmersionPainter extends CustomPainter {
+  const _RoomPortalImmersionPainter({
+    required this.accentColor,
+    required this.depth,
+    required this.auraIntensity,
+  });
+
+  final Color accentColor;
+  final double depth;
+  final double auraIntensity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || auraIntensity <= 0.01) return;
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final radius = math.max(size.width, size.height) * 0.64;
+
+    // 1. Soft peripheral radial portal embrace (100% transparent center).
+    final edgeAlpha = (0.04 + auraIntensity * 0.28).clamp(0.0, 0.34);
+    final midAlpha = (edgeAlpha * 0.36).clamp(0.0, 0.14);
+    final vignettePaint = Paint()
+      ..shader = RadialGradient(
+        center: Alignment.center,
+        radius: 0.92,
+        colors: [
+          Colors.transparent,
+          Colors.transparent,
+          accentColor.withValues(alpha: midAlpha),
+          accentColor.withValues(alpha: edgeAlpha),
+        ],
+        stops: const [0.0, 0.52, 0.78, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawRect(Offset.zero & size, vignettePaint);
+
+    // 2. Delicate peripheral portal aperture arcs as you move deep inside.
+    if (depth >= 0.32) {
+      final arcStrength = ((depth - 0.32) / 0.68).clamp(0.0, 1.0);
+      final ringRadius =
+          math.min(size.width, size.height) * (0.47 - arcStrength * 0.06);
+      final ringPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4 + arcStrength * 1.4
+        ..color = accentColor.withValues(alpha: 0.12 + arcStrength * 0.28);
+      canvas.drawCircle(center, ringRadius, ringPaint);
+
+      if (depth >= 0.62) {
+        final innerStrength = ((depth - 0.62) / 0.38).clamp(0.0, 1.0);
+        final innerPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1 + innerStrength * 1.1
+          ..color = Colors.white.withValues(alpha: 0.10 + innerStrength * 0.22);
+        canvas.drawCircle(
+          center,
+          ringRadius * (0.86 - innerStrength * 0.05),
+          innerPaint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RoomPortalImmersionPainter oldDelegate) =>
+      oldDelegate.accentColor != accentColor ||
+      (oldDelegate.depth - depth).abs() >= 0.01 ||
+      (oldDelegate.auraIntensity - auraIntensity).abs() >= 0.01;
 }

@@ -15,6 +15,7 @@ export 'src/spatial/home_showcase.dart';
 export 'src/spatial/demo_preview_data.dart';
 export 'src/spatial/demo_preview_world_panel.dart';
 export 'src/spatial/home_lobby_layout.dart';
+export 'src/spatial/home_room_portal_immersion.dart';
 export 'src/spatial/home_spatial_metrics.dart';
 export 'src/spatial/home_walk_space.dart';
 export 'src/spatial/home_world_interaction.dart';
