@@ -8,6 +8,8 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_scene/vrlizate_scene.dart'
     show
+        VrAnimatedWaterController,
+        VrAtmosphericFogProfile,
         VrLook,
         VrPeerAvatarStage,
         VrQualityTier,
@@ -92,6 +94,14 @@ class VirtualHomeWorldBuilder {
   final List<HomeShowcase> _showcases = [];
   HomePlazaCrowd? _crowd;
   VrAvatarAppearance? _avatarAppearance;
+  final VrAnimatedWaterController _waterController = VrAnimatedWaterController(
+    defaultTileScale: 3.2,
+  );
+  double? _lastWaterTickTime;
+
+  /// Number of reflecting water surfaces driven by zero-allocation GPU normal
+  /// cycling across Home Plaza & Famous Malls.
+  int get animatedWaterMaterialCount => _waterController.materialCount;
 
   /// Shared zero-GC instanced stage for NPCs and remote multiplayer user avatars.
   VrPeerAvatarStage? get peerStage => _crowd?.peerStage;
@@ -636,18 +646,28 @@ class VirtualHomeWorldBuilder {
         .where(
           (b) =>
               b.name.startsWith('ecosystem_marina_canal_water_') ||
-              b.name.startsWith('ecosystem_artz_water_mirror_'),
+              b.name.startsWith('ecosystem_artz_water_mirror_') ||
+              b.name == 'ecosystem_marina_oculus_water' ||
+              b.name == 'ecosystem_dubai_fountain_water',
         )
         .toList(growable: false);
     if (waterBoxes.isNotEmpty) {
+      _waterController.register(
+        waterMat,
+        normalTileScale: vm.Vector2(3.2, 3.2),
+      );
       for (final wb in waterBoxes) {
+        final geo = wb.shape == HomeLobbyShape.cylinder
+            ? CylinderGeometry(
+                topRadius: wb.width * 0.5,
+                bottomRadius: wb.width * 0.5,
+                height: 0.016,
+              )
+            : CuboidGeometry(vm.Vector3(wb.width, 0.016, wb.depth));
         root.add(
           Node(
               name: '${wb.name}_ssr_mirror',
-              mesh: Mesh(
-                CuboidGeometry(vm.Vector3(wb.width, 0.016, wb.depth)),
-                waterMat,
-              ),
+              mesh: Mesh(geo, waterMat),
             )
             ..localTransform = vm.Matrix4.translationValues(
               wb.x,
@@ -662,6 +682,11 @@ class VirtualHomeWorldBuilder {
     }
 
     if (!isHomeArrivalPlaza) return;
+
+    _waterController.register(
+      waterMat,
+      normalTileScale: vm.Vector2(3.2, 3.2),
+    );
 
     final curbMat = _matte(
       isMidnight ? 0xFF555164 : 0xFF6B5F52,
@@ -1414,9 +1439,12 @@ class VirtualHomeWorldBuilder {
     _occluders.clear();
     _architecture.clear();
     _elevationVariant = null;
+    _waterController.clear();
+    _lastWaterTickTime = null;
   }
 
   void _installThemeSkyEnvironment(Scene scene) {
+    final isMidnight = theme.id == 'midnight';
     final zenith = Color.lerp(
       const Color(0xFF4F82B8),
       theme.secondary,
@@ -1460,6 +1488,16 @@ class VirtualHomeWorldBuilder {
         equirectWidth: 256,
       )
       ..environmentIntensity = 0.82;
+    VrAtmosphericFogProfile(
+      enabled: true,
+      color: sky.horizonColor,
+      density: isMidnight ? 0.0042 : 0.0030,
+      maxOpacity: 0.42,
+      heightFalloff: 0.045,
+      cutoffDistance: 220.0,
+      skyColorInfluence: 0.24,
+      sunInScatter: isMidnight ? 0.08 : 0.16,
+    ).applyTo(scene);
   }
 
   PhysicallyBasedMaterial _matte(
@@ -1583,6 +1621,13 @@ class VirtualHomeWorldBuilder {
     bool activeNpcSpeakingTts = false,
     bool activeNpcBusy = false,
   }) {
+    if (time.isFinite) {
+      final prev = _lastWaterTickTime;
+      _lastWaterTickTime = time;
+      if (prev != null && time > prev) {
+        _waterController.update(time - prev);
+      }
+    }
     if (eyePosition != null) observe(eyePosition);
     _crowd?.tick(
       time,
