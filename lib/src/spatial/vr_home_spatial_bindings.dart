@@ -231,6 +231,7 @@ class VrHomeSpatialBindings {
     this.initialEyePosition,
     this.startWithLibraryHidden = false,
     this.onToggleHostMainMenu,
+    this.onRegisterSpatialMenuToggle,
     this.onExhibitSelected,
     this.onCustomDockAction,
     Iterable<(String, String)> extraDockActions = const [],
@@ -394,9 +395,14 @@ class VrHomeSpatialBindings {
   final bool startWithLibraryHidden;
 
   /// When provided, summoning the main menu (`Y`, stick-click, or gamepad menu)
-  /// delegates directly to the host's single unified categorized VR menu
-  /// instead of summoning a duplicate 3D wall panel.
+  /// delegates directly to the host's main menu callback instead of toggling
+  /// the 3D library screen.
   final VoidCallback? onToggleHostMainMenu;
+
+  /// Registers Home's Giant 3D Screen Menu toggle (`_summonOrToggleMainMenu`)
+  /// with the host so global triggers (`R`, `L+R`, middle-finger Pinch,
+  /// hands-up, and Settings) summon or hide this single 3D menu directly.
+  final void Function(VoidCallback? toggleMainMenu)? onRegisterSpatialMenuToggle;
   final bool Function(BuildContext, HomeExhibit)? onExhibitSelected;
   final void Function(BuildContext, String actionId)? onCustomDockAction;
   final List<(String, String)> extraDockActions;

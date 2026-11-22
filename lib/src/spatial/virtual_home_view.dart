@@ -730,6 +730,23 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             _handleWorldModalNavigation(x, y);
           }
         }
+      } else if (event.type == VrInputType.select &&
+          !event.handled &&
+          (event.source == VrInputSource.externalPeripheral ||
+              event.source == VrInputSource.cameraHand)) {
+        // Direct hand Pinch Tap activates the hovered/focused tile on the
+        // Giant 3D Screen Menu (categories, experience cards, dock, or modals).
+        event.consume();
+        if (_hasWorldModal) {
+          _activateWorldModalFocused();
+        } else {
+          final hovered = _hoveredNode;
+          if (hovered != null && _library?.owns(hovered) == true) {
+            _onSelect(hovered);
+          } else {
+            _handleRemoteTrigger();
+          }
+        }
       }
     });
 
@@ -745,6 +762,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     );
     _bindAvatarAppearance();
     _buildLibrary();
+    _bindings.onRegisterSpatialMenuToggle?.call(
+      () => _summonOrToggleMainMenu(toggleIfAlreadyHere: true),
+    );
 
     // 2. Initialize 3D Laser Pointer for 2nd Phone Remote Controller
     _laserPointer = LaserPointerNode();
@@ -2804,6 +2824,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _optionsGeneration++;
     _itzliPanel?.removeFrom(_scene);
     _optionsPanel?.removeFrom(_scene);
+    _bindings.onRegisterSpatialMenuToggle?.call(null);
     if (_library != null) {
       _scene.remove(_library!.root);
       _library!.dispose();
@@ -3460,6 +3481,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     final room = _worldBuilder.roomFor(node);
     final exhibit = _worldBuilder.exhibitFor(node);
     final isLibraryNode = node != null && _library?.owns(node) == true;
+    final isLibraryMoveHandle =
+        node != null && _library?.isMoveHandle(node) == true;
     final waypoint = _waypointForNode(node);
     final pedestal = _pedestalForNode(node);
     _hoveredNode = node;
@@ -3468,7 +3491,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       exhibit: exhibit,
       pedestal: pedestal,
       waypoint: waypoint,
-      isLibrary: isLibraryNode,
+      isLibrary: isLibraryNode || isLibraryMoveHandle,
     );
     _hoveredRoom = room;
     _hoveredExhibit = exhibit;
@@ -3481,9 +3504,18 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         ? 'Abrir'
         : waypoint != null
         ? 'Ir allí'
+        : isLibraryMoveHandle
+        ? 'Mover 3D'
         : isLibraryNode
         ? 'Elegir'
         : null;
+    if (isLibraryMoveHandle) {
+      const moveHint = '✋ Mantén Pinch índice y arrastra para mover la pantalla';
+      if (_statusMessage != moveHint) {
+        setState(() => _statusMessage = moveHint);
+      }
+      return;
+    }
     if (room != null) {
       _library?.hover(null);
       _announceRoom(room);
@@ -3581,8 +3613,17 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       return;
     }
     if (_library != null) {
-      _library!.select(node);
-      return;
+      if (_library!.isMoveHandle(node)) {
+        setState(() {
+          _statusMessage =
+              '✋ Mantén Pinch índice sobre esta barra para mover la pantalla 3D';
+        });
+        return;
+      }
+      if (_library!.owns(node)) {
+        _library!.select(node);
+        return;
+      }
     }
 
     if (_hoveredWaypoint != null && node.name.contains(_hoveredWaypoint!.id)) {
@@ -3734,6 +3775,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (exhibit != null) return exhibit.demoId != blockedId;
     final room = _worldBuilder.roomFor(node);
     if (room != null) return 'room:${room.id}' != blockedId;
+    if (_library?.isMoveHandle(node) ?? false) return true;
     return (_library?.owns(node) ?? false) &&
         (blockedId == null || _library!.routeFor(node) != blockedId);
   }
@@ -3743,7 +3785,30 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _worldBuilder.blocksPointer(node) ||
       _worldBuilder.ownsExhibitNode(node) ||
       _worldBuilder.ownsRoomNode(node) ||
+      (_library?.isMoveHandle(node) ?? false) ||
       (_library?.owns(node) ?? false);
+
+  void _handleLibraryPinchGrabUpdate(VrPinchGrabUpdate update) {
+    final library = _library;
+    if (!mounted || library == null) return;
+    if (!identical(update.node, library.root)) return;
+    if (update.phase == VrPinchGrabPhase.end) {
+      library.setMoving(false);
+      setState(() {
+        _statusMessage = 'Pantalla gigante colocada en tu espacio 3D';
+      });
+      return;
+    }
+    library.setMoving(true);
+    library.moveWithViewerOrientation(
+      targetPosition: update.worldPosition,
+      viewerEye: _rig.eyeCenter,
+    );
+    const movingMsg = '✋ Moviendo pantalla gigante 3D…';
+    if (_statusMessage != movingMsg) {
+      setState(() => _statusMessage = movingMsg);
+    }
+  }
 
   String? get _worldModalFocusedLabel {
     if (_roomController.isOpen) return _roomPanel?.focusedAction.label;
@@ -4668,6 +4733,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                       (_isRemoteConnected || _arbiter.isGazeSuppressed)
                       ? null
                       : _onSelect,
+                  enablePinchObjectGrab: true,
+                  pinchGrabFilter: (node) => _library?.isMoveHandle(node) == true,
+                  resolvePinchGrabTarget: (node) =>
+                      (_library != null && _library!.isMoveHandle(node))
+                      ? _library!.root
+                      : node,
+                  onPinchGrabUpdate: _handleLibraryPinchGrabUpdate,
                   onTick: _tick,
                 ),
 

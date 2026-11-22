@@ -219,7 +219,18 @@ class VrDemoLibraryPanel {
       1.67,
       -HomeSpatialMetrics.libraryDistance,
     )..scaleByVector3(vm.Vector3.all(worldScale));
-    _addBox(root, 3.94, 2.42, .065, theme.background, 0, 0, -.05);
+    _frameBackdrop = _addBox(
+      root,
+      3.94,
+      2.42,
+      .065,
+      theme.background,
+      0,
+      0,
+      -.05,
+    )
+      ..name = 'library_move_frame'
+      ..raycastable = true;
     _addBox(root, 3.50, .28, .055, theme.background, 0, -1.49, -.03);
   }
 
@@ -230,6 +241,7 @@ class VrDemoLibraryPanel {
   final VrHomeThemeData theme;
   final List<(String, String)> dockActions;
   final Node root = Node(name: 'vr_library_root')..raycastable = false;
+  late final Node _frameBackdrop;
   final VrLibraryBoxBuilder _boxBuilder;
   final VrLibrarySurfaceBuilder _surfaceBuilder;
   final void Function(VrDemoLibraryEntry entry) onOpen;
@@ -237,11 +249,13 @@ class VrDemoLibraryPanel {
   VrDemoLibraryState state;
   final Map<Node, VoidCallback> _actions = Map.identity();
   final Map<Node, String> _routes = Map.identity();
+  final Set<Node> _moveHandles = Set.identity();
   final Map<String, Node> _highlights = {};
+  Node? _moveHandleGlow;
   final List<Node> _content = [];
   VoidCallback? _clearSurfaceCache;
   int _revision = 0;
-  bool _disposed = false, _busy = false;
+  bool _disposed = false, _busy = false, _isMoving = false;
   String? _hoveredRoute;
   VoidCallback? _hoveredAction;
   String _zone = 'cards'; // 'categories' | 'cards' | 'dock'
@@ -249,6 +263,7 @@ class VrDemoLibraryPanel {
   int _focusedDockIndex = 0;
 
   bool get busy => _busy;
+  bool get isMoving => _isMoving;
   String? get hoveredRoute => _hoveredRoute;
   String? get focusedLabel {
     if (_zone == 'categories') {
@@ -263,10 +278,52 @@ class VrDemoLibraryPanel {
   vm.Vector3 get worldPosition => root.localTransform.getTranslation();
   bool owns(Node node) =>
       !_disposed && !busy && root.visible && _actions.containsKey(node);
+
+  /// Returns `true` when [node] is one of the Giant 3D Screen's Pinch-Move
+  /// handles (top title bar, VisionOS-style bottom grab pill, or outer frame).
+  bool isMoveHandle(Node? node) =>
+      node != null &&
+      !_disposed &&
+      root.visible &&
+      (identical(node, _frameBackdrop) || _moveHandles.contains(node));
+
   String? routeFor(Node node) => _routes[node];
 
+  /// Highlights the bottom VisionOS grab pill while the user moves the Giant
+  /// 3D Screen in 3D space with Index Pinch.
+  void setMoving(bool active) {
+    if (_isMoving == active) return;
+    _isMoving = active;
+    _moveHandleGlow?.visible = active;
+  }
+
+  /// Moves the Giant 3D Screen to [targetPosition] in 3D space while smoothly
+  /// rotating its yaw to face [viewerEye], keeping comfortable reading bounds
+  /// (`1.35–5.80 m` distance, `0.85–3.40 m` height) and preserving [worldScale].
+  void moveWithViewerOrientation({
+    required vm.Vector3 targetPosition,
+    required vm.Vector3 viewerEye,
+  }) {
+    if (_disposed) return;
+    final dx = targetPosition.x - viewerEye.x;
+    final dz = targetPosition.z - viewerEye.z;
+    final rawHoriz = math.sqrt(dx * dx + dz * dz);
+    final horizDir = rawHoriz > 1e-4
+        ? vm.Vector3(dx / rawHoriz, 0, dz / rawHoriz)
+        : vm.Vector3(0, 0, -1);
+    final clampedDist = rawHoriz.clamp(1.35, 5.80);
+    final clampedY = targetPosition.y.clamp(0.85, 3.40);
+    place(
+      VrWorldPose.fromViewer(
+        eye: vm.Vector3(viewerEye.x, clampedY, viewerEye.z),
+        forward: horizDir,
+        distance: clampedDist,
+      ),
+    );
+  }
+
   /// Returns `true` when a world-space ray (with unit-length [direction])
-  /// passes through the Library panel or dock footprint closer than
+  /// passes through the Library panel, dock, or bottom grab bar closer than
   /// [maxDistance], preventing portals/exhibits behind card gaps from stealing A.
   bool occludesRay({
     required vm.Vector3 origin,
@@ -283,7 +340,7 @@ class VrDemoLibraryPanel {
     if (t <= 0.05 || t >= maxDistance) return false;
     final lx = localOrigin.x + localUnitStep.x * t;
     final ly = localOrigin.y + localUnitStep.y * t;
-    const dockBottomLocalY = -1.49 - 0.14;
+    const dockBottomLocalY = -1.78 - 0.10;
     return lx.abs() <= width / 2 &&
         ly >= dockBottomLocalY &&
         ly <= height / 2;
@@ -417,7 +474,9 @@ class VrDemoLibraryPanel {
     final content = <Node>[];
     final actions = <Node, VoidCallback>{};
     final routes = <Node, String>{};
+    final moveHandles = Set<Node>.identity();
     final highlights = <String, Node>{};
+    Node? moveHandleGlow;
     Future<void> tile(
       String id,
       VrLibraryArtwork art,
@@ -428,6 +487,7 @@ class VrDemoLibraryPanel {
       VoidCallback? action, {
       String? route,
       bool selected = false,
+      bool moveHandle = false,
     }) async {
       final group = Node(name: 'library_$id')..raycastable = false;
       final border = _addBox(
@@ -441,12 +501,14 @@ class VrDemoLibraryPanel {
         -.005,
       )..visible = selected;
       if (route != null) highlights[route] = border;
+      if (id == 'move_handle') moveHandleGlow = border;
       final surface = await _surfaceBuilder(art, w, h);
       surface.name = 'library_$id';
       surface.localTransform = surfaceTransform(x, y, .018);
-      surface.raycastable = action != null;
+      surface.raycastable = action != null || moveHandle;
       group.add(surface);
       if (action != null) actions[surface] = action;
+      if (moveHandle) moveHandles.add(surface);
       if (route != null) routes[surface] = route;
       content.add(group);
     }
@@ -466,15 +528,20 @@ class VrDemoLibraryPanel {
         2.22,
         .29,
         null,
+        moveHandle: true,
       );
       await tile(
         'hint',
-        VrLibraryArtwork(theme: theme, title: 'Mira · Selecciona · Explora'),
+        VrLibraryArtwork(
+          theme: theme,
+          title: 'Pinch: abrir · Barra: mover 3D',
+        ),
         1.18,
         .97,
         1.20,
         .22,
         null,
+        moveHandle: true,
       );
       for (var i = 0; i < VrDemoLibraryCategory.values.length; i++) {
         final category = VrDemoLibraryCategory.values[i];
@@ -570,6 +637,23 @@ class VrDemoLibraryPanel {
           selected: _zone == 'dock' && i == _focusedDockIndex,
         );
       }
+      // VisionOS-style 3D Pinch-Move Handle Bar centered right beneath the dock.
+      await tile(
+        'move_handle',
+        VrLibraryArtwork(
+          theme: theme,
+          title: '✋ Pellizca y arrastra para mover pantalla',
+          accent: theme.accent,
+          icon: Icons.open_with_rounded,
+        ),
+        0,
+        -1.78,
+        1.86,
+        .16,
+        null,
+        selected: _isMoving,
+        moveHandle: true,
+      );
       if (_disposed || revision != _revision) return;
       for (final node in _content) {
         root.remove(node);
@@ -583,6 +667,10 @@ class VrDemoLibraryPanel {
       _routes
         ..clear()
         ..addAll(routes);
+      _moveHandles
+        ..clear()
+        ..addAll(moveHandles);
+      _moveHandleGlow = moveHandleGlow;
       _highlights
         ..clear()
         ..addAll(highlights);
@@ -787,6 +875,8 @@ class VrDemoLibraryPanel {
     _revision++;
     _actions.clear();
     _routes.clear();
+    _moveHandles.clear();
+    _moveHandleGlow = null;
     _highlights.clear();
     root.children.toList().forEach(root.remove);
     _content.clear();
