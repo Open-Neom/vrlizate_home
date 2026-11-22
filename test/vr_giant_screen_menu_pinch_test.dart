@@ -2,6 +2,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_home/vrlizate_home_spatial.dart';
+import 'package:vrlizate_scene/vrlizate_scene.dart' show VrRoomPlane;
 
 void main() {
   group('VrDemoLibraryPanel Giant 3D Screen Pinch-Move & Activation', () {
@@ -117,6 +118,28 @@ void main() {
 
         panel.setMoving(false);
         expect(panel.isMoving, isFalse);
+
+        // Dragging near a real ARCore vertical wall magnetically snaps flush!
+        final realWall = VrRoomPlane(
+          id: 'living_room_wall',
+          isVertical: true,
+          center: vm.Vector3(0, 1.5, -2.6),
+          extentX: 3.4,
+          extentZ: 2.5,
+          normal: vm.Vector3(0, 0, 1),
+        );
+        final snap = panel.moveWithWallSnap(
+          targetPosition: vm.Vector3(0.15, 1.70, -2.35),
+          viewerEye: vm.Vector3(0, 1.60, 0),
+          planes: [realWall],
+        );
+        expect(snap.snapped, isTrue);
+        expect(snap.planeId, 'living_room_wall');
+        expect(panel.worldPosition.z, closeTo(-2.555, 1e-3));
+        expect(
+          panel.root.localTransform.getMaxScaleOnAxis(),
+          closeTo(VrDemoLibraryPanel.worldScale, 1e-4),
+        );
       },
     );
   });

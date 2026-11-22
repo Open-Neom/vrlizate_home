@@ -3788,23 +3788,36 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       (_library?.isMoveHandle(node) ?? false) ||
       (_library?.owns(node) ?? false);
 
+  bool _libraryWasWallSnapped = false;
+
   void _handleLibraryPinchGrabUpdate(VrPinchGrabUpdate update) {
     final library = _library;
     if (!mounted || library == null) return;
     if (!identical(update.node, library.root)) return;
     if (update.phase == VrPinchGrabPhase.end) {
       library.setMoving(false);
+      final wasSnapped = _libraryWasWallSnapped;
+      _libraryWasWallSnapped = false;
       setState(() {
-        _statusMessage = 'Pantalla gigante colocada en tu espacio 3D';
+        _statusMessage = wasSnapped
+            ? '🧲 Pantalla gigante anclada a tu pared real'
+            : 'Pantalla gigante colocada en tu espacio 3D';
       });
       return;
     }
     library.setMoving(true);
-    library.moveWithViewerOrientation(
+    final snap = library.moveWithWallSnap(
       targetPosition: update.worldPosition,
       viewerEye: _rig.eyeCenter,
+      planes: _bindings.roomPlanesProvider?.call() ?? const [],
     );
-    const movingMsg = '✋ Moviendo pantalla gigante 3D…';
+    if (snap.snapped && !_libraryWasWallSnapped) {
+      HapticFeedback.mediumImpact();
+    }
+    _libraryWasWallSnapped = snap.snapped;
+    final movingMsg = snap.snapped
+        ? '🧲 Anclando pantalla gigante a tu pared real…'
+        : '✋ Moviendo pantalla gigante 3D…';
     if (_statusMessage != movingMsg) {
       setState(() => _statusMessage = movingMsg);
     }

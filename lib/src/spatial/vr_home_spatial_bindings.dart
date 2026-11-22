@@ -232,6 +232,7 @@ class VrHomeSpatialBindings {
     this.startWithLibraryHidden = false,
     this.onToggleHostMainMenu,
     this.onRegisterSpatialMenuToggle,
+    this.roomPlanesProvider,
     this.onExhibitSelected,
     this.onCustomDockAction,
     Iterable<(String, String)> extraDockActions = const [],
@@ -403,6 +404,10 @@ class VrHomeSpatialBindings {
   /// with the host so global triggers (`R`, `L+R`, middle-finger Pinch,
   /// hands-up, and Settings) summon or hide this single 3D menu directly.
   final void Function(VoidCallback? toggleMainMenu)? onRegisterSpatialMenuToggle;
+
+  /// Optional live ARCore/ARKit physical room planes supplied by the host for
+  /// magnetic real-world wall snapping when dragging the Giant 3D Screen Menu.
+  final List<VrRoomPlane> Function()? roomPlanesProvider;
   final bool Function(BuildContext, HomeExhibit)? onExhibitSelected;
   final void Function(BuildContext, String actionId)? onCustomDockAction;
   final List<(String, String)> extraDockActions;

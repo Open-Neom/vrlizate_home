@@ -322,6 +322,40 @@ class VrDemoLibraryPanel {
     );
   }
 
+  /// Moves the Giant 3D Screen during a Pinch-Grab, automatically magnetically
+  /// snapping it flush onto any real physical ARCore wall within `45 cm`.
+  VrSpatialSnapResult moveWithWallSnap({
+    required vm.Vector3 targetPosition,
+    required vm.Vector3 viewerEye,
+    required Iterable<VrRoomPlane> planes,
+  }) {
+    final snap = VrSpatialSurfaceSnapEngine.trySnapWall(
+      targetPosition: targetPosition,
+      viewerEye: viewerEye,
+      planes: planes,
+    );
+    if (snap.snapped) {
+      final clampedY = snap.position.y.clamp(0.85, 3.40);
+      place(
+        VrWorldPose.fromViewer(
+          eye: vm.Vector3(
+            snap.position.x - snap.facingDirection.x,
+            clampedY,
+            snap.position.z - snap.facingDirection.z,
+          ),
+          forward: snap.facingDirection,
+          distance: 1.0,
+        ),
+      );
+      return snap;
+    }
+    moveWithViewerOrientation(
+      targetPosition: targetPosition,
+      viewerEye: viewerEye,
+    );
+    return snap;
+  }
+
   /// Returns `true` when a world-space ray (with unit-length [direction])
   /// passes through the Library panel, dock, or bottom grab bar closer than
   /// [maxDistance], preventing portals/exhibits behind card gaps from stealing A.
