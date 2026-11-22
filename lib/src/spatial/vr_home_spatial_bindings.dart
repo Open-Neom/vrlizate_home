@@ -230,6 +230,7 @@ class VrHomeSpatialBindings {
     this.plazaBannerText,
     this.initialEyePosition,
     this.startWithLibraryHidden = false,
+    this.onToggleHostMainMenu,
     this.onExhibitSelected,
     this.onCustomDockAction,
     Iterable<(String, String)> extraDockActions = const [],
@@ -391,6 +392,11 @@ class VrHomeSpatialBindings {
   final String? plazaBannerText;
   final vm.Vector3? initialEyePosition;
   final bool startWithLibraryHidden;
+
+  /// When provided, summoning the main menu (`Y`, stick-click, or gamepad menu)
+  /// delegates directly to the host's single unified categorized VR menu
+  /// instead of summoning a duplicate 3D wall panel.
+  final VoidCallback? onToggleHostMainMenu;
   final bool Function(BuildContext, HomeExhibit)? onExhibitSelected;
   final void Function(BuildContext, String actionId)? onCustomDockAction;
   final List<(String, String)> extraDockActions;

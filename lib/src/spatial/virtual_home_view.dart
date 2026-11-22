@@ -1085,6 +1085,16 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   void _summonOrToggleMainMenu({bool toggleIfAlreadyHere = true}) {
     if (!mounted || _isEnteringDemo || _isDemoActive) return;
+    final hostMainMenu = _bindings.onToggleHostMainMenu;
+    if (hostMainMenu != null) {
+      if (_hasWorldModal) {
+        _dismissWorldModal();
+      }
+      _libraryHiddenByUser = true;
+      _library?.root.visible = false;
+      hostMainMenu();
+      return;
+    }
     if (!_hasWorldModal && toggleIfAlreadyHere && _isLibraryInFrontOfViewer()) {
       _libraryHiddenByUser = true;
       _library?.root.visible = false;
