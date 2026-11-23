@@ -511,6 +511,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   bool _hoveredLibrary = false;
   vm.Vector3? _lastSafePosition;
   final VrSpatialInputState _gamepadMotion = VrSpatialInputState();
+  double _swimMoveX = 0.0;
+  double _swimMoveY = 0.0;
   final PortalGazeRearm _portalRearm = PortalGazeRearm();
   VrDemoLibraryPanel? _library;
   int _libraryGeneration = 0;
@@ -730,6 +732,17 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             _handleWorldModalNavigation(x, y);
           }
         }
+      } else if (event.source == VrInputSource.cameraHand &&
+          event.type == VrInputType.navigate &&
+          event.data?['swimLocomotion'] == true) {
+        _swimMoveX = ((event.data?['x'] as num?)?.toDouble() ?? 0.0).clamp(
+          -1.0,
+          1.0,
+        );
+        _swimMoveY = ((event.data?['y'] as num?)?.toDouble() ?? 0.0).clamp(
+          -1.0,
+          1.25,
+        );
       } else if (event.type == VrInputType.select &&
           !event.handled &&
           (event.source == VrInputSource.externalPeripheral ||
@@ -1924,6 +1937,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _remotePointer.reset();
     _homeGamepad.reset();
     _gamepadMotion.reset();
+    _swimMoveX = 0.0;
+    _swimMoveY = 0.0;
     _locomotion.suspendSmoothLocomotion();
     _remoteLaserHitsTarget = false;
     _modalLaserTriggerQueued = false;
@@ -2968,13 +2983,20 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       } else {
         _locomotion.resetSnapTurnLatch();
       }
-      if (!_hasWorldModal && (!_isRemoteConnected || !state.isNeutralized)) {
-        final stickMoveX = _isRemoteConnected
+      final swimmingActive =
+          _swimMoveY.abs() > 0.02 || _swimMoveX.abs() > 0.02;
+      if (!_hasWorldModal &&
+          (!_isRemoteConnected || !state.isNeutralized || swimmingActive)) {
+        final remoteStickActive =
+            _isRemoteConnected &&
+            !state.isNeutralized &&
+            (state.stickX.abs() > 0.06 || state.stickY.abs() > 0.06);
+        final stickMoveX = remoteStickActive
             ? state.stickX
-            : _gamepadMotion.moveX;
-        final stickMoveY = _isRemoteConnected
+            : (swimmingActive ? _swimMoveX : _gamepadMotion.moveX);
+        final stickMoveY = remoteStickActive
             ? state.stickY
-            : _gamepadMotion.moveY;
+            : (swimmingActive ? _swimMoveY : _gamepadMotion.moveY);
         if (_seatedSeat != null) {
           if (stickMoveX.abs() > 0.35 || stickMoveY.abs() > 0.35) {
             _standUpFromSeat();
