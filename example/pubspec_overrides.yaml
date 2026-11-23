@@ -16,6 +16,8 @@ dependency_overrides:
     path: ..
   vrlizate_joystick:
     path: ../../vrlizate_joystick
+  vrlizate_mudras:
+    path: ../../vrlizate_mudras
   vrlizate_physics:
     path: ../../vrlizate_physics
   vrlizate_scene:

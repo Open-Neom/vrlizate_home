@@ -24,3 +24,5 @@ dependency_overrides:
     path: ../vrlizate_physics
   vrlizate_search:
     path: ../vrlizate_search
+  vrlizate_mudras:
+    path: ../vrlizate_mudras

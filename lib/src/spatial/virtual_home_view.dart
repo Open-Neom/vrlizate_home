@@ -734,15 +734,28 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         }
       } else if (event.source == VrInputSource.cameraHand &&
           event.type == VrInputType.navigate &&
-          event.data?['swimLocomotion'] == true) {
+          (event.data?['swimLocomotion'] == true ||
+              event.data?['mudraLocomotion'] == true)) {
         _swimMoveX = ((event.data?['x'] as num?)?.toDouble() ?? 0.0).clamp(
-          -1.0,
-          1.0,
+          -1.15,
+          1.15,
         );
         _swimMoveY = ((event.data?['y'] as num?)?.toDouble() ?? 0.0).clamp(
-          -1.0,
+          -1.15,
           1.25,
         );
+      } else if (event.source == VrInputSource.cameraHand &&
+          event.type == VrInputType.recenter) {
+        event.consume();
+        _recenterView();
+      } else if (event.source == VrInputSource.cameraHand &&
+          event.type == VrInputType.buttonB &&
+          event.data?['mudraJump'] == true) {
+        event.consume();
+        if (_locomotion.triggerHop()) {
+          HapticFeedback.lightImpact();
+          _bindings.onSound?.call(VrHomeSound.hover);
+        }
       } else if (event.type == VrInputType.select &&
           !event.handled &&
           (event.source == VrInputSource.externalPeripheral ||
