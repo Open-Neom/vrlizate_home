@@ -2013,6 +2013,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _routeVisible =
         TickerMode.valuesOf(context).enabled &&
         (ModalRoute.isCurrentOf(context) ?? true);
+    final trackingScope = VrSpatialTrackingScope.maybeOf(context);
+    _handBridge = trackingScope?.source is VrSceneHandPoseBridge
+        ? trackingScope!.source as VrSceneHandPoseBridge
+        : null;
     if (!_foreground || !_routeVisible) {
       _suspendHomeProducers(rebuild: false);
     } else {
@@ -2825,6 +2829,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _itzliPanel?.removeFrom(_scene);
     _optionsPanel?.removeFrom(_scene);
     _bindings.onRegisterSpatialMenuToggle?.call(null);
+    vrActiveGrabbedObjectLabel.value = null;
     if (_library != null) {
       _scene.remove(_library!.root);
       _library!.dispose();
@@ -3207,6 +3212,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           activeNpcId != null && (_bindings.npcBusy?.call() ?? false),
       activeImmersion: immersion,
     );
+    _checkDirectHandProximityTouch();
     _itzliPanel?.update(dt);
     _roomPanel?.update(dt);
     _optionsPanel?.update(dt);
@@ -3785,17 +3791,277 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _worldBuilder.blocksPointer(node) ||
       _worldBuilder.ownsExhibitNode(node) ||
       _worldBuilder.ownsRoomNode(node) ||
+      (_worldBuilder.interactiveProps?.ownsNode(node) ?? false) ||
       (_library?.isMoveHandle(node) ?? false) ||
       (_library?.owns(node) ?? false);
 
   bool _libraryWasWallSnapped = false;
+  VrSceneHandPoseBridge? _handBridge;
+  final Node _npcEarGrabAnchor = Node(name: 'home_npc_ear_grab_anchor');
+  String? _pulledEarNpcId;
+  double _pulledEarSide = 1.0;
+  DateTime _lastNpcPlayfulReactionAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _lastProximityTouchedNpcId;
+  DateTime _lastProximityTouchAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Node? _pickCustomPinchGrabTarget(
+    vm.Ray pickRay,
+    vm.Vector3? handWorldPosition,
+  ) {
+    if (!_hudHidden || _hasWorldModal) return null;
+    // 1. Grabbable 3D plaza planters, ceramics, and floating relics.
+    final prop = _worldBuilder.interactiveProps?.pick(
+      ray: pickRay,
+      handWorldPosition: handWorldPosition,
+    );
+    if (prop != null) return prop.root;
+
+    // 2. Playful NPC ear-pull grab (direct reach or distant ray pinch on ears).
+    final npcHit = _worldBuilder.pickVisitorPart(
+      ray: pickRay,
+      handWorldPosition: handWorldPosition,
+    );
+    if (npcHit != null && npcHit.part == HomeNpcBodyPart.ears) {
+      _npcEarGrabAnchor.localTransform = vm.Matrix4.translationValues(
+        npcHit.hitPoint.x,
+        npcHit.hitPoint.y,
+        npcHit.hitPoint.z,
+      );
+      _pulledEarNpcId = npcHit.visitor.id;
+      _pulledEarSide = npcHit.side;
+      return _npcEarGrabAnchor;
+    }
+    return null;
+  }
+
+  void _handleHomeHandPinchEvent(
+    VrPinchEvent event,
+    vm.Ray pickRay,
+    vm.Vector3? handWorldPosition,
+  ) {
+    if (!mounted ||
+        !_hudHidden ||
+        _hasWorldModal ||
+        event.finger != VrPinchFinger.indexFinger) {
+      return;
+    }
+    if (event.kind == VrPinchGestureKind.doubleTap) {
+      // Secondary Click (Double Pinch): spin/glow props or playfully tease NPC!
+      final prop = _worldBuilder.interactiveProps?.pick(
+        ray: pickRay,
+        handWorldPosition: handWorldPosition,
+      );
+      if (prop != null) {
+        prop.triggerSecondaryAction();
+        HapticFeedback.mediumImpact();
+        _bindings.onSound?.call(VrHomeSound.open);
+        setState(() {
+          _statusMessage =
+              '✨ Doble Pinch · ${prop.displayName} brilla y gira en tu plaza';
+        });
+        return;
+      }
+      final npcHit = _worldBuilder.pickVisitorPart(
+        ray: pickRay,
+        handWorldPosition: handWorldPosition,
+      );
+      if (npcHit != null) {
+        final line = npcHit.part == HomeNpcBodyPart.ears
+            ? _worldBuilder.reactToVisitorEarPull(
+                npcHit.visitor.id,
+                handWorldPosition: handWorldPosition ?? npcHit.hitPoint,
+                pullStrength: 1.15,
+                sideOverride: npcHit.side,
+              )
+            : _worldBuilder.reactToVisitorTouch(
+                npcHit.visitor.id,
+                viewerPosition: _rig.eyeCenter,
+              );
+        if (line != null) {
+          _lastNpcPlayfulReactionAt = DateTime.now();
+          HapticFeedback.mediumImpact();
+          _bindings.onSound?.call(VrHomeSound.hover);
+          setState(() {
+            _statusMessage = '😂 ${npcHit.visitor.displayName}: «$line»';
+          });
+        }
+      }
+      return;
+    }
+
+    if (event.kind == VrPinchGestureKind.tap) {
+      final now = DateTime.now();
+      if (now.difference(_lastNpcPlayfulReactionAt) <
+          const Duration(milliseconds: 450)) {
+        return;
+      }
+      final hoveringUi =
+          _hoveredNode != null && !_worldBuilder.blocksPointer(_hoveredNode!);
+      if (hoveringUi) return;
+      final npcHit = _worldBuilder.pickVisitorPart(
+        ray: pickRay,
+        handWorldPosition: handWorldPosition,
+      );
+      if (npcHit != null) {
+        final isEars = npcHit.part == HomeNpcBodyPart.ears;
+        final line = isEars
+            ? _worldBuilder.reactToVisitorEarPull(
+                npcHit.visitor.id,
+                handWorldPosition: handWorldPosition ?? npcHit.hitPoint,
+                pullStrength: 0.95,
+                sideOverride: npcHit.side,
+              )
+            : _worldBuilder.reactToVisitorTouch(
+                npcHit.visitor.id,
+                viewerPosition: _rig.eyeCenter,
+              );
+        if (line != null) {
+          _lastNpcPlayfulReactionAt = now;
+          HapticFeedback.selectionClick();
+          _bindings.onSound?.call(VrHomeSound.hover);
+          final icon = isEars ? '👂' : '👋';
+          setState(() {
+            _statusMessage = '$icon ${npcHit.visitor.displayName}: «$line»';
+          });
+        }
+      }
+    }
+  }
+
+  void _checkDirectHandProximityTouch() {
+    if (!mounted ||
+        !_hudHidden ||
+        _hasWorldModal ||
+        _pulledEarNpcId != null ||
+        _handBridge == null) {
+      return;
+    }
+    final hands = _handBridge!.sampleTrackedHands();
+    if (hands == null || !hands.hasTrackedHand) return;
+
+    final now = DateTime.now();
+    for (final sample in [hands.right, hands.left]) {
+      if (sample == null || !sample.isTracked) continue;
+      final handWorld = vrHeadRelativePointToWorld(
+        _rig,
+        sample.pinchTipHeadRelativeMeters,
+      );
+      // Pass a zero-length ray so only direct physical reach triggers touch!
+      final hit = _worldBuilder.pickVisitorPart(
+        ray: vm.Ray.originDirection(handWorld, vm.Vector3.zero()),
+        handWorldPosition: handWorld,
+      );
+      if (hit == null) continue;
+      final sameNpcCooldown = _lastProximityTouchedNpcId == hit.visitor.id
+          ? const Duration(milliseconds: 2800)
+          : const Duration(milliseconds: 900);
+      if (now.difference(_lastProximityTouchAt) < sameNpcCooldown) {
+        return;
+      }
+      final isEars = hit.part == HomeNpcBodyPart.ears;
+      final line = isEars
+          ? _worldBuilder.reactToVisitorEarPull(
+              hit.visitor.id,
+              handWorldPosition: handWorld,
+              pullStrength: 0.85,
+              sideOverride: hit.side,
+              durationSeconds: 2.8,
+            )
+          : _worldBuilder.reactToVisitorTouch(
+              hit.visitor.id,
+              viewerPosition: _rig.eyeCenter,
+            );
+      if (line != null) {
+        _lastProximityTouchedNpcId = hit.visitor.id;
+        _lastProximityTouchAt = now;
+        HapticFeedback.selectionClick();
+        _bindings.onSound?.call(VrHomeSound.hover);
+        final icon = isEars ? '👂' : '👋';
+        setState(() {
+          _statusMessage = '$icon ${hit.visitor.displayName}: «$line»';
+        });
+      }
+      return;
+    }
+  }
 
   void _handleLibraryPinchGrabUpdate(VrPinchGrabUpdate update) {
+    if (!mounted) return;
+
+    // 1. Grabbable 3D plaza planters, vases, orbs & spatial cubes.
+    final prop = _worldBuilder.interactiveProps?.itemForNode(update.node);
+    if (prop != null) {
+      if (update.phase == VrPinchGrabPhase.end) {
+        final floorY = _worldBuilder.groundYAt(
+          update.worldPosition.x,
+          update.worldPosition.z,
+        );
+        prop.release(floorY: floorY);
+        vrActiveGrabbedObjectLabel.value = null;
+        _bindings.onSound?.call(VrHomeSound.click);
+        setState(() {
+          _statusMessage = prop.floating
+              ? '${prop.displayName} flotando en tu nueva posición ✨'
+              : '${prop.displayName} colocada en tu plaza';
+        });
+        return;
+      }
+      if (update.phase == VrPinchGrabPhase.start) {
+        _bindings.onSound?.call(VrHomeSound.hover);
+      }
+      prop.setGrabbed(true);
+      prop.moveTo(update.worldPosition);
+      vrActiveGrabbedObjectLabel.value = prop.displayName;
+      final movingMsg = '✋ Moviendo ${prop.displayName} en 3D…';
+      if (_statusMessage != movingMsg) {
+        setState(() => _statusMessage = movingMsg);
+      }
+      return;
+    }
+
+    // 2. Playful NPC Ear-Pull interaction ("jalarle las orejas a un NPC").
+    if (identical(update.node, _npcEarGrabAnchor)) {
+      final npcId = _pulledEarNpcId;
+      if (update.phase == VrPinchGrabPhase.end) {
+        _pulledEarNpcId = null;
+        vrActiveGrabbedObjectLabel.value = null;
+        setState(() {
+          _statusMessage = '😅 ¡Orejas a salvo por ahora!';
+        });
+        return;
+      }
+      if (npcId != null) {
+        final visitor = _worldBuilder.visitorById(npcId);
+        final name = visitor?.displayName ?? 'Visitante';
+        final strength = (0.80 + update.worldDelta.length * 1.4).clamp(0.70, 1.5);
+        final line = _worldBuilder.reactToVisitorEarPull(
+          npcId,
+          handWorldPosition: update.worldPosition,
+          pullStrength: strength,
+          sideOverride: _pulledEarSide,
+          durationSeconds: 3.4,
+        );
+        vrActiveGrabbedObjectLabel.value = '👂 Oreja de $name';
+        if (update.phase == VrPinchGrabPhase.start) {
+          HapticFeedback.heavyImpact();
+          _bindings.onSound?.call(VrHomeSound.hover);
+        }
+        if (line != null) {
+          final msg = '👂 $name: «$line»';
+          if (_statusMessage != msg) {
+            setState(() => _statusMessage = msg);
+          }
+        }
+      }
+      return;
+    }
+
+    // 3. Giant 3D Menu screen wall-snap grab.
     final library = _library;
-    if (!mounted || library == null) return;
-    if (!identical(update.node, library.root)) return;
+    if (library == null || !identical(update.node, library.root)) return;
     if (update.phase == VrPinchGrabPhase.end) {
       library.setMoving(false);
+      vrActiveGrabbedObjectLabel.value = null;
       final wasSnapped = _libraryWasWallSnapped;
       _libraryWasWallSnapped = false;
       setState(() {
@@ -3815,6 +4081,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       HapticFeedback.mediumImpact();
     }
     _libraryWasWallSnapped = snap.snapped;
+    vrActiveGrabbedObjectLabel.value = snap.snapped
+        ? '🧲 Pantalla Gigante (Pared)'
+        : '📺 Pantalla Gigante 3D';
     final movingMsg = snap.snapped
         ? '🧲 Anclando pantalla gigante a tu pared real…'
         : '✋ Moviendo pantalla gigante 3D…';
@@ -4747,12 +5016,24 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                       ? null
                       : _onSelect,
                   enablePinchObjectGrab: true,
-                  pinchGrabFilter: (node) => _library?.isMoveHandle(node) == true,
-                  resolvePinchGrabTarget: (node) =>
-                      (_library != null && _library!.isMoveHandle(node))
-                      ? _library!.root
-                      : node,
+                  pinchGrabFilter: (node) =>
+                      (_library?.isMoveHandle(node) == true) ||
+                      (_worldBuilder.interactiveProps?.ownsNode(node) ??
+                          false) ||
+                      identical(node, _npcEarGrabAnchor),
+                  customPinchGrabPicker: _pickCustomPinchGrabTarget,
+                  resolvePinchGrabTarget: (node) {
+                    if (_library != null && _library!.isMoveHandle(node)) {
+                      return _library!.root;
+                    }
+                    final prop = _worldBuilder.interactiveProps?.itemForNode(
+                      node,
+                    );
+                    if (prop != null) return prop.root;
+                    return node;
+                  },
                   onPinchGrabUpdate: _handleLibraryPinchGrabUpdate,
+                  onHandPinchEvent: _handleHomeHandPinchEvent,
                   onTick: _tick,
                 ),
 

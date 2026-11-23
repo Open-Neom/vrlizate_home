@@ -26,6 +26,7 @@ import 'home_lobby_layout.dart';
 import 'home_room_identity.dart';
 import 'home_room_portal_immersion.dart';
 import 'home_plaza_crowd.dart';
+import 'home_plaza_interactive_props.dart';
 import 'home_surface_textures.dart';
 import 'home_showcase.dart';
 import 'home_walk_space.dart';
@@ -95,6 +96,8 @@ class VirtualHomeWorldBuilder {
   final List<HomeShowcase> _showcases = [];
   final List<_RoomPortalRig> _roomPortals = [];
   HomePlazaCrowd? _crowd;
+  HomePlazaInteractiveProps? _interactiveProps;
+  double? _lastPropTickTime;
   VrAvatarAppearance? _avatarAppearance;
   final VrAnimatedWaterController _waterController = VrAnimatedWaterController(
     defaultTileScale: 3.2,
@@ -115,6 +118,45 @@ class VirtualHomeWorldBuilder {
 
   /// Shared zero-GC instanced stage for NPCs and remote multiplayer user avatars.
   VrPeerAvatarStage? get peerStage => _crowd?.peerStage;
+
+  /// Grabbable 3D planters, ceramics, and luminous relics placed in the plaza.
+  HomePlazaInteractiveProps? get interactiveProps => _interactiveProps;
+
+  double groundYAt(double x, double z) => _crowd?.groundYAt(x, z) ?? 0.0;
+
+  HomePlazaVisitorState? visitorById(String id) => _crowd?.visitorById(id);
+
+  HomeNpcTouchHit? pickVisitorPart({
+    required vm.Ray ray,
+    vm.Vector3? handWorldPosition,
+    double maxRayDistance = 5.6,
+  }) => _crowd?.pickVisitorPart(
+    ray: ray,
+    handWorldPosition: handWorldPosition,
+    maxRayDistance: maxRayDistance,
+  );
+
+  String? reactToVisitorEarPull(
+    String visitorId, {
+    required vm.Vector3 handWorldPosition,
+    double pullStrength = 1.0,
+    double? sideOverride,
+    double durationSeconds = 3.2,
+  }) => _crowd?.reactToEarPull(
+    visitorId,
+    handWorldPosition: handWorldPosition,
+    pullStrength: pullStrength,
+    sideOverride: sideOverride,
+    durationSeconds: durationSeconds,
+  );
+
+  String? reactToVisitorTouch(
+    String visitorId, {
+    required vm.Vector3 viewerPosition,
+  }) => _crowd?.reactToTouch(
+    visitorId,
+    viewerPosition: viewerPosition,
+  );
 
   HomePlazaVisitorState? findFocusedVisitor(
     vm.Vector3 eyePosition,
@@ -251,6 +293,11 @@ class VirtualHomeWorldBuilder {
       theme: theme,
       plazaBannerText: plazaBannerText,
     );
+    _interactiveProps?.dispose();
+    _interactiveProps = HomePlazaInteractiveProps.plan(
+      groundYAt: (x, z) => _crowd?.groundYAt(x, z) ?? 0.0,
+    );
+    _lastPropTickTime = null;
     final previousRoot = _environmentRoot;
     if (previousRoot != null) previousRoot.parent?.remove(previousRoot);
     waypoints.clear();
@@ -1359,6 +1406,7 @@ class VirtualHomeWorldBuilder {
       if (!Scene.isReadyToRender || generation != _generation) return;
       _installThemeSkyEnvironment(scene);
       _crowd?.mountGpu(root);
+      _interactiveProps?.mountGpu(root);
       for (final exhibit in exhibits) {
         final actionHint = exhibit.id == 'mall_directory'
             ? 'A · Cambiar de Plaza Famosa'
@@ -1614,6 +1662,11 @@ class VirtualHomeWorldBuilder {
     _occluders.clear();
     _architecture.clear();
     _elevationVariant = null;
+    _crowd?.dispose();
+    _crowd = null;
+    _interactiveProps?.dispose();
+    _interactiveProps = null;
+    _lastPropTickTime = null;
     _waterController.clear();
     _lastWaterTickTime = null;
   }
@@ -1806,6 +1859,12 @@ class VirtualHomeWorldBuilder {
       if (prev != null && time > prev) {
         _waterController.update(time - prev);
       }
+      final prevProp = _lastPropTickTime;
+      _lastPropTickTime = time;
+      final propDt = (prevProp != null && time > prevProp)
+          ? (time - prevProp).clamp(0.0, 0.1)
+          : (1.0 / 60.0);
+      _interactiveProps?.tick(propDt, time);
       _animateRoomPortals(
         time,
         eyePosition: eyePosition,

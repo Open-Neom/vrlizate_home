@@ -10,6 +10,7 @@ export 'src/spatial/home_ecosystem_layout.dart';
 export 'src/spatial/home_famous_mall_layout.dart';
 export 'src/spatial/home_peer_presence.dart';
 export 'src/spatial/home_plaza_crowd.dart';
+export 'src/spatial/home_plaza_interactive_props.dart';
 export 'src/spatial/vr_home_plaza_tutorial.dart';
 export 'src/spatial/home_showcase.dart';
 export 'src/spatial/demo_preview_data.dart';

@@ -13,6 +13,28 @@ import 'home_ecosystem_layout.dart';
 import 'home_walk_space.dart';
 import 'vr_home_plaza_tutorial.dart';
 
+/// Anatomical hit zone on a plaza NPC when touched or grabbed via hand Pinch.
+enum HomeNpcBodyPart { ears, body }
+
+/// Result of touching or pinching a plaza NPC via hand proximity or pinch ray.
+final class HomeNpcTouchHit {
+  const HomeNpcTouchHit({
+    required this.visitor,
+    required this.part,
+    required this.side,
+    required this.distance,
+    required this.hitPoint,
+  });
+
+  final HomePlazaVisitorState visitor;
+  final HomeNpcBodyPart part;
+
+  /// Horizontal side relative to the NPC's own facing (`-1.0` left, `+1.0` right).
+  final double side;
+  final double distance;
+  final vm.Vector3 hitPoint;
+}
+
 /// Pure-CPU kinematic and social state for an ambient plaza visitor so crowd
 /// motion, multi-wing exploration, NPC-to-NPC micro-conversations, storefront
 /// browsing pauses, and player-proximity greetings can be verified
@@ -57,6 +79,11 @@ final class HomePlazaVisitorState {
   bool talkingToPlayer = false;
   double socialReactionRemaining = 0.0;
   double? socialReactionTargetYaw;
+  double earPullRemaining = 0.0;
+  double earPullSide = 1.0;
+  double earPullStrength = 0.0;
+  double touchReactionRemaining = 0.0;
+  int _playfulLineCursor = 0;
 
   // Dynamic NPC-to-NPC conversation state (pure CPU, 0 allocations per frame).
   String? chatPartnerId;
@@ -82,6 +109,80 @@ final class HomePlazaVisitorState {
 
   bool get isChattingWithNpc =>
       chatPartnerId != null && chatRemainingSeconds > 0.0;
+
+  bool get hasPlayfulReaction =>
+      earPullRemaining > 0.0 || touchReactionRemaining > 0.0;
+
+  /// Triggers a playful ear-pull reaction (head leans & tilts toward the
+  /// user's hand, arms lift in funny surprise, and a species-aware Spanish
+  /// exclamation pops in the speech bubble).
+  String triggerEarPull({
+    required double targetYaw,
+    required double side,
+    double strength = 1.0,
+    double durationSeconds = 3.0,
+  }) {
+    final lines = switch (appearance.species) {
+      VrAvatarSpecies.fox => const [
+        '¡Ey, ey! ¡Mis orejas de zorro son súper sensibles, jajaja!',
+        '¡Au! ¡No me jales las orejas que las tengo recién peinadas!',
+        '¡Jajaja, suéltame la oreja que me da cosquillas!',
+      ],
+      VrAvatarSpecies.robot => const [
+        '¡Alerta! ¡Me estás jalando la antena Bluetooth, jajaja!',
+        '¡Bip-bop! ¡Cuidado que me descalibras el audio 3D!',
+        '¡Oye! ¡Esa oreja metálica es pieza original!',
+      ],
+      VrAvatarSpecies.axolotl => const [
+        '¡Oye, esas son mis branquias, jajaja! ¡Qué cosquillas!',
+        '¡Ay! ¡Suavecito con mis branquias espaciales!',
+      ],
+      VrAvatarSpecies.sprout => const [
+        '¡Ey, cuidado con mis hojitas que apenas brotaron, jaja!',
+        '¡Cosquillas en las hojas no vale!',
+      ],
+      VrAvatarSpecies.orb => const [
+        '¡Hey! ¡Me estás jalando el halo gravitacional, jajaja!',
+        '¡Whoa! ¡Que me sacas de órbita!',
+      ],
+      VrAvatarSpecies.human => const [
+        '¡Ay, ay, ay! ¡Mis orejas! ¡Suéltame, jajaja!',
+        '¡Oye! ¡No soy conejo para que me jales la oreja, jaja!',
+        '¡Eh, cuidado que me descalibras el audio espacial 3D!',
+        '¡Jajaja, tranquilo, ya te pongo atención!',
+      ],
+    };
+    final line = lines[_playfulLineCursor % lines.length];
+    _playfulLineCursor++;
+    _clearNpcChat(cooldown: 10.0);
+    if (targetYaw.isFinite) socialReactionTargetYaw = targetYaw;
+    earPullSide = side < 0 ? -1.0 : 1.0;
+    earPullStrength = strength.clamp(0.35, 1.4);
+    earPullRemaining = durationSeconds.clamp(0.8, 6.0);
+    ambientComment = line;
+    return line;
+  }
+
+  /// Triggers a lively reaction when the user pokes/touches this NPC with
+  /// their tracked hand or Pinch tap.
+  String triggerTouchReaction({
+    required double targetYaw,
+    double durationSeconds = 3.2,
+  }) {
+    const lines = <String>[
+      '¡Ey! ¡Me tocaste el hombro! Qué real se siente eso.',
+      '¡Hola! ¿Probando el Pinch conmigo? ¡Choca esos cinco!',
+      '¡Jajaja, cosquillas no! Qué buena puntería tienes.',
+      '¡Oye, sí te siento! Prueba jalarme las orejas o mover una maceta.',
+    ];
+    final line = lines[_playfulLineCursor % lines.length];
+    _playfulLineCursor++;
+    _clearNpcChat(cooldown: 10.0);
+    if (targetYaw.isFinite) socialReactionTargetYaw = targetYaw;
+    touchReactionRemaining = durationSeconds.clamp(1.0, 6.0);
+    ambientComment = line;
+    return line;
+  }
 
   /// Triggers a lively brief social reaction (turning toward an active portal
   /// launch or newly arrived remote user with a welcoming wave and optional
@@ -116,6 +217,53 @@ final class HomePlazaVisitorState {
 
     if (chatCooldownSeconds > 0.0) {
       chatCooldownSeconds = math.max(0.0, chatCooldownSeconds - stepDt);
+    }
+
+    // Playful ear-pull reaction takes priority so the NPC visibly tilts,
+    // leans toward the user's hand, and throws both arms up in funny surprise!
+    if (earPullRemaining > 0.0) {
+      earPullRemaining = math.max(0.0, earPullRemaining - stepDt);
+      vx = 0.0;
+      vz = 0.0;
+      final desiredYaw = socialReactionTargetYaw ?? yaw;
+      yaw = _lerpAngle(yaw, desiredYaw, (stepDt * 8.0).clamp(0.0, 1.0));
+      final wiggle = math.sin(time * 14.0 + phaseOffset) * 0.07;
+      final s = earPullStrength.clamp(0.4, 1.35);
+      pose = VrAvatarPose(
+        lean: 0.14 * s,
+        turn: earPullSide * 0.20 * s + wiggle,
+        nod: -0.09 + wiggle * 0.6,
+        look: earPullSide * 0.24,
+        tilt: earPullSide * 0.36 * s + wiggle,
+        leftArmFlexion: 0.68,
+        rightArmFlexion: 0.68,
+        leftArmAbduction: 0.82 + math.sin(time * 11.0).abs() * 0.18,
+        rightArmAbduction: 0.82 + math.cos(time * 11.0).abs() * 0.18,
+        blink: blink,
+      );
+      return;
+    }
+
+    if (touchReactionRemaining > 0.0 && !talkingToPlayer) {
+      touchReactionRemaining = math.max(0.0, touchReactionRemaining - stepDt);
+      vx = 0.0;
+      vz = 0.0;
+      final desiredYaw = socialReactionTargetYaw ?? yaw;
+      yaw = _lerpAngle(yaw, desiredYaw, (stepDt * 7.5).clamp(0.0, 1.0));
+      final g = time * 4.2 + phaseOffset;
+      pose = VrAvatarPose(
+        lean: 0.05,
+        turn: math.sin(g) * 0.12,
+        nod: math.sin(g * 1.4) * 0.10,
+        look: math.sin(g * 0.8) * 0.15,
+        tilt: math.cos(g) * 0.09,
+        leftArmFlexion: 0.45 + math.sin(g).abs() * 0.25,
+        rightArmFlexion: 0.58 + math.cos(g).abs() * 0.28,
+        leftArmAbduction: 0.36,
+        rightArmAbduction: 0.62,
+        blink: blink,
+      );
+      return;
     }
 
     if (socialReactionRemaining > 0.0 && !talkingToPlayer) {
@@ -1598,13 +1746,25 @@ final class HomePlazaCrowd {
       return;
     }
 
+    // Priority 0: NPC currently reacting to a playful hand touch or ear-pull
+    // immediately shows their spoken exclamation bubble!
+    HomePlazaVisitorState? playfulTarget;
+    for (final v in visitors) {
+      if (v.hasPlayfulReaction) {
+        playfulTarget = v;
+        break;
+      }
+    }
+
     // Priority 1: Directly focused NPC within interactive range (<= 4.35 m).
-    final focused = findFocusedVisitor(
-      eyePosition,
-      viewerForward,
-      maxDistance: 4.35,
-      minForwardDot: 0.60,
-    );
+    final focused =
+        playfulTarget ??
+        findFocusedVisitor(
+          eyePosition,
+          viewerForward,
+          maxDistance: 4.35,
+          minForwardDot: 0.60,
+        );
 
     // Priority 2: Overheard ambient NPC-to-NPC conversation in front of viewer
     // (reuses the exact single _activeBarkLabel slot — 0 extra GPU quads!).
@@ -1630,10 +1790,13 @@ final class HomePlazaCrowd {
               : target.ambientComment);
     final speakingTts = isActiveConversant && activeNpcSpeakingTts;
     final busy = isActiveConversant && activeNpcBusy;
-    // Ambient NPC-to-NPC dialogue uses a spoken glass bubble (`💬`); idle solo
-    // focused visitors show a thought cloud (`💭`) until engaged.
+    // Ambient NPC-to-NPC dialogue and playful hand reactions use a spoken glass
+    // bubble (`💬`); idle solo focused visitors show a thought cloud (`💭`).
     final isThought =
-        !isOverheardChat && !isActiveConversant && !target.talkingToPlayer;
+        !isOverheardChat &&
+        !isActiveConversant &&
+        !target.talkingToPlayer &&
+        !target.hasPlayfulReaction;
     final header = isOverheardChat && target.chatPartnerName != null
         ? '${target.displayName} → ${target.chatPartnerName}'
         : '${target.displayName} · ${target.role}';
@@ -1835,6 +1998,147 @@ final class HomePlazaCrowd {
         _aerialOrbNode?.markTransformDirty();
       }
     }
+  }
+
+  /// Picks the closest NPC head/ears or body touched by direct hand proximity
+  /// or targeted by the user's pointing/pinch ray.
+  HomeNpcTouchHit? pickVisitorPart({
+    required vm.Ray ray,
+    vm.Vector3? handWorldPosition,
+    double maxRayDistance = 5.6,
+  }) {
+    final dirLen = ray.direction.length;
+    final hasRay = dirLen > 1e-5;
+    final dir = hasRay ? (ray.direction / dirLen) : vm.Vector3(0, 0, -1);
+
+    HomeNpcTouchHit? best;
+    var bestScore = double.infinity;
+
+    for (final v in visitors) {
+      final groundY = groundYAt(v.x, v.z);
+      final h = v.appearance.heightMeters;
+      final headCenter = vm.Vector3(v.x, groundY + h * 0.85, v.z);
+      final bodyCenter = vm.Vector3(v.x, groundY + h * 0.48, v.z);
+
+      double sideFor(vm.Vector3 pt) {
+        final rightX = math.cos(v.yaw);
+        final rightZ = -math.sin(v.yaw);
+        final proj = (pt.x - v.x) * rightX + (pt.z - v.z) * rightZ;
+        return proj < 0 ? -1.0 : 1.0;
+      }
+
+      // 1. Direct physical hand reach (ears prioritized over torso).
+      if (handWorldPosition != null) {
+        final dHead = (handWorldPosition - headCenter).length;
+        if (dHead <= 0.54 && dHead < bestScore) {
+          bestScore = dHead;
+          best = HomeNpcTouchHit(
+            visitor: v,
+            part: HomeNpcBodyPart.ears,
+            side: sideFor(handWorldPosition),
+            distance: dHead,
+            hitPoint: headCenter,
+          );
+          continue;
+        }
+        final dBody = (handWorldPosition - bodyCenter).length;
+        if (dBody <= 0.62 && dBody + 0.12 < bestScore) {
+          bestScore = dBody + 0.12;
+          best = HomeNpcTouchHit(
+            visitor: v,
+            part: HomeNpcBodyPart.body,
+            side: sideFor(handWorldPosition),
+            distance: dBody,
+            hitPoint: bodyCenter,
+          );
+          continue;
+        }
+      }
+
+      if (!hasRay) continue;
+
+      // 2. Pinch-ray intersection (head/ears first, then torso).
+      final toHead = headCenter - ray.origin;
+      final tHead = toHead.dot(dir);
+      if (tHead >= 0.30 && tHead <= maxRayDistance) {
+        final closestHead = ray.origin + dir * tHead;
+        final perpHead = (headCenter - closestHead).length;
+        if (perpHead <= 0.30) {
+          final score = perpHead + tHead * 0.03;
+          if (score < bestScore) {
+            bestScore = score;
+            best = HomeNpcTouchHit(
+              visitor: v,
+              part: HomeNpcBodyPart.ears,
+              side: sideFor(closestHead),
+              distance: tHead,
+              hitPoint: closestHead,
+            );
+            continue;
+          }
+        }
+      }
+
+      final toBody = bodyCenter - ray.origin;
+      final tBody = toBody.dot(dir);
+      if (tBody >= 0.30 && tBody <= maxRayDistance) {
+        final closestBody = ray.origin + dir * tBody;
+        final perpBody = (bodyCenter - closestBody).length;
+        if (perpBody <= 0.38) {
+          final score = perpBody + 0.08 + tBody * 0.03;
+          if (score < bestScore) {
+            bestScore = score;
+            best = HomeNpcTouchHit(
+              visitor: v,
+              part: HomeNpcBodyPart.body,
+              side: sideFor(closestBody),
+              distance: tBody,
+              hitPoint: closestBody,
+            );
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Triggers an interactive ear-pull reaction on [visitorId] and returns the
+  /// spoken exclamation line.
+  String? reactToEarPull(
+    String visitorId, {
+    required vm.Vector3 handWorldPosition,
+    double pullStrength = 1.0,
+    double? sideOverride,
+    double durationSeconds = 3.2,
+  }) {
+    final v = visitorById(visitorId);
+    if (v == null) return null;
+    final dx = handWorldPosition.x - v.x;
+    final dz = handWorldPosition.z - v.z;
+    final yaw = (dx * dx + dz * dz > 1e-4) ? math.atan2(dx, dz) : v.yaw;
+    final rightX = math.cos(v.yaw);
+    final rightZ = -math.sin(v.yaw);
+    final side =
+        sideOverride ?? ((dx * rightX + dz * rightZ) < 0 ? -1.0 : 1.0);
+    return v.triggerEarPull(
+      targetYaw: yaw,
+      side: side,
+      strength: pullStrength,
+      durationSeconds: durationSeconds,
+    );
+  }
+
+  /// Triggers a lively reaction when the user pokes/touches [visitorId].
+  String? reactToTouch(
+    String visitorId, {
+    required vm.Vector3 viewerPosition,
+  }) {
+    final v = visitorById(visitorId);
+    if (v == null) return null;
+    final dx = viewerPosition.x - v.x;
+    final dz = viewerPosition.z - v.z;
+    final yaw = (dx * dx + dz * dz > 1e-4) ? math.atan2(dx, dz) : v.yaw;
+    return v.triggerTouchReaction(targetYaw: yaw);
   }
 
   /// Minimum horizontal center-to-center spacing (meters) preserved among
