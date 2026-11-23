@@ -609,5 +609,67 @@ void main() {
         crowd.dispose();
       },
     );
+
+    test(
+      'NEON-035: plaza NPCs and remote user avatars never overlap during spawn or sustained ticks',
+      () {
+        final layout = HomeEcosystemLayout(
+          VrHomeEcosystemRoom.defaults,
+          topology: HomePlazaTopology.distributedCruciform,
+        );
+        final crowd = HomePlazaCrowd.plan(layout: layout);
+        addTearDown(crowd.dispose);
+
+        // Force two strolling visitors onto the exact same coordinates AND add
+        // a remote multiplayer avatar right on top of a visitor.
+        final strollers = crowd.visitors.where((v) => v.walkSpeed > 0.01).toList();
+        expect(strollers.length, greaterThanOrEqualTo(2));
+        strollers[1].x = strollers[0].x;
+        strollers[1].z = strollers[0].z;
+
+        crowd.peerStage.upsertPeer(
+          VrPeerAvatarSnapshot(
+            peerId: 'remote_friend_overlap_test',
+            appearance: VrAvatarAppearance(species: VrAvatarSpecies.robot),
+            x: strollers[0].x,
+            z: strollers[0].z,
+            yaw: 0.0,
+          ),
+        );
+
+        for (var step = 1; step <= 90; step++) {
+          crowd.tick(step / 15.0, eyePosition: vm.Vector3(0, 1.6, 12));
+          for (var i = 0; i < crowd.visitors.length; i++) {
+            final a = crowd.visitors[i];
+            for (var j = i + 1; j < crowd.visitors.length; j++) {
+              final b = crowd.visitors[j];
+              final dx = a.x - b.x;
+              final dz = a.z - b.z;
+              final dSq = dx * dx + dz * dz;
+              expect(
+                dSq,
+                greaterThanOrEqualTo(1.03 * 1.03),
+                reason: 'Visitors ${a.id} and ${b.id} overlapped at step $step',
+              );
+            }
+          }
+        }
+
+        // Verify remote multiplayer avatar also stays separated from every NPC.
+        final remotePos = crowd.peerStage.interpolatedPosition(
+          'remote_friend_overlap_test',
+        )!;
+        for (final v in crowd.visitors) {
+          final p = crowd.peerStage.interpolatedPosition(v.id)!;
+          final dx = p.x - remotePos.x;
+          final dz = p.z - remotePos.z;
+          expect(
+            dx * dx + dz * dz,
+            greaterThanOrEqualTo(0.94 * 0.94),
+            reason: 'Remote user overlapped NPC ${v.id}',
+          );
+        }
+      },
+    );
   });
 }

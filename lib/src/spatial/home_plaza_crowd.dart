@@ -397,6 +397,7 @@ final class HomePlazaCrowd {
     for (final ex in _activeExchanges) {
       _syncExchangeToVisitors(ex);
     }
+    _enforceVisitorSeparation();
     for (final v in visitors) {
       peerStage.upsertPeer(
         VrPeerAvatarSnapshot(
@@ -1739,12 +1740,19 @@ final class HomePlazaCrowd {
       final aiDt = _gpuMounted ? _aiAccum.clamp(0.0, 0.25) : dt;
       _aiAccum = 0.0;
       _stepSocialEncounters(aiDt);
+      final wasGreetingByIndex = List<bool>.filled(visitors.length, false);
       for (var i = 0; i < visitors.length; i++) {
         final v = visitors[i];
-        final wasGreeting = v.greetingPlayer;
+        wasGreetingByIndex[i] = v.greetingPlayer;
         v.step(time, aiDt, eyePosition);
+      }
+      // Enforce personal-space anti-overlap across all strolling and stationary
+      // NPCs before uploading poses to the shared multiplayer peerStage.
+      _enforceVisitorSeparation();
+      for (var i = 0; i < visitors.length; i++) {
+        final v = visitors[i];
         final groundY = groundYAt(v.x, v.z);
-        if (!wasGreeting &&
+        if (!wasGreetingByIndex[i] &&
             v.greetingPlayer &&
             onVisitorGreeted != null &&
             time - _lastGreetingAudioTime >= 4.0) {
@@ -1826,6 +1834,71 @@ final class HomePlazaCrowd {
         }, recomputeWinding: false);
         _aerialOrbNode?.markTransformDirty();
       }
+    }
+  }
+
+  /// Minimum horizontal center-to-center spacing (meters) preserved among
+  /// plaza visitors so strolling and social NPCs never overlap or merge.
+  static const double minVisitorSpacingMeters = 1.05;
+
+  void _enforceVisitorSeparation() {
+    final count = visitors.length;
+    if (count < 2) return;
+    const minDist = minVisitorSpacingMeters;
+    const minDistSq = minDist * minDist;
+    const maxPasses = 6;
+    for (var pass = 0; pass < maxPasses; pass++) {
+      var anyOverlap = false;
+      for (var i = 0; i < count - 1; i++) {
+        final a = visitors[i];
+        final aAnchored =
+            a.id == VrHomePlazaTutorial.visitorId ||
+            (a.walkSpeed <= 0.01 && a.conversationalist);
+        final aY = groundYAt(a.x, a.z);
+        for (var j = i + 1; j < count; j++) {
+          final b = visitors[j];
+          final bY = groundYAt(b.x, b.z);
+          if ((aY - bY).abs() >= 1.65) continue;
+          final dx = b.x - a.x;
+          final dz = b.z - a.z;
+          final distSq = dx * dx + dz * dz;
+          if (distSq >= minDistSq) continue;
+
+          anyOverlap = true;
+          double nx;
+          double nz;
+          double dist;
+          if (distSq < 1e-8) {
+            final angle =
+                (i * 2.399963229728653 + j * 1.1731) % (math.pi * 2);
+            nx = math.cos(angle);
+            nz = math.sin(angle);
+            dist = 0.0;
+          } else {
+            dist = math.sqrt(distSq);
+            nx = dx / dist;
+            nz = dz / dist;
+          }
+          final overlap = (minDist - dist) + 0.004;
+          final bAnchored =
+              b.id == VrHomePlazaTutorial.visitorId ||
+              (b.walkSpeed <= 0.01 && b.conversationalist);
+          if (aAnchored && !bAnchored) {
+            b.x += nx * overlap;
+            b.z += nz * overlap;
+          } else if (!aAnchored && bAnchored) {
+            a.x -= nx * overlap;
+            a.z -= nz * overlap;
+          } else {
+            final half = overlap * 0.5;
+            a.x -= nx * half;
+            a.z -= nz * half;
+            b.x += nx * half;
+            b.z += nz * half;
+          }
+        }
+      }
+      if (!anyOverlap) break;
     }
   }
 
