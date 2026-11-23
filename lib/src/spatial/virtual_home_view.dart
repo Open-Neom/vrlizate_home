@@ -513,6 +513,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   final VrSpatialInputState _gamepadMotion = VrSpatialInputState();
   double _swimMoveX = 0.0;
   double _swimMoveY = 0.0;
+  double _mudraLookX = 0.0;
+  double _mudraLookY = 0.0;
   final PortalGazeRearm _portalRearm = PortalGazeRearm();
   VrDemoLibraryPanel? _library;
   int _libraryGeneration = 0;
@@ -744,6 +746,30 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           -1.15,
           1.25,
         );
+      } else if (event.source == VrInputSource.cameraHand &&
+          event.type == VrInputType.navigate &&
+          event.data?['mudraLook'] == true) {
+        _mudraLookX = ((event.data?['x'] as num?)?.toDouble() ?? 0.0).clamp(
+          -1.0,
+          1.0,
+        );
+        _mudraLookY = ((event.data?['y'] as num?)?.toDouble() ?? 0.0).clamp(
+          -1.0,
+          1.0,
+        );
+      } else if (event.source == VrInputSource.cameraHand &&
+          event.data?['anjaliGreet'] == true) {
+        event.consume();
+        _worldBuilder.reactCrowdToEvent(
+          vm.Vector3(_rig.eyeCenter.x, 1.5, _rig.eyeCenter.z),
+          reactionComment: '🙏 ¡Namaste! Paz y luz en la Gran Plaza.',
+        );
+        if (mounted) {
+          setState(
+            () => _statusMessage =
+                '🙏 Anjali · Namaste enviado — los visitantes de la plaza responden tu saludo',
+          );
+        }
       } else if (event.source == VrInputSource.cameraHand &&
           event.type == VrInputType.recenter) {
         event.consume();
@@ -1952,6 +1978,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _gamepadMotion.reset();
     _swimMoveX = 0.0;
     _swimMoveY = 0.0;
+    _mudraLookX = 0.0;
+    _mudraLookY = 0.0;
     _locomotion.suspendSmoothLocomotion();
     _remoteLaserHitsTarget = false;
     _modalLaserTriggerQueued = false;
@@ -2975,12 +3003,17 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _recenterView();
       }
       _lastRemoteRecenter = state.recenter;
-      final turnRate = _isRemoteConnected
+      final mudraLookActive =
+          _mudraLookX.abs() > 0.02 || _mudraLookY.abs() > 0.02;
+      final remoteLookActive =
+          _isRemoteConnected &&
+          (state.turnRate.abs() > 0.02 || state.pitchRate.abs() > 0.02);
+      final turnRate = remoteLookActive
           ? state.turnRate
-          : _gamepadMotion.lookX;
-      final pitchRate = _isRemoteConnected
+          : (mudraLookActive ? _mudraLookX : _gamepadMotion.lookX);
+      final pitchRate = remoteLookActive
           ? state.pitchRate
-          : _gamepadMotion.lookY;
+          : (mudraLookActive ? _mudraLookY : _gamepadMotion.lookY);
       final frameDt = dt.isFinite ? dt.clamp(0.0, 0.1) : 0.0;
       final manualLook =
           turnRate.abs() > 0.015 ||
