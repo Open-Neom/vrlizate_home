@@ -1,5 +1,9 @@
-## 1.0.0 - 2026-11-06
+## 1.0.0 - 2026-11-25
 
+- Route `vrlizate_mudras` hands-free locomotion (`Padacāra` finger-walk, recenter, jump, Chakra-Turn 360° world rotation, Anjali Namaste NPC greeting) and two-hand breaststroke swim locomotion seamlessly into `VirtualHomeView` alongside the Joystick.
+- Add grabbable 3D plaza props (planters, orb, cube), playful NPC touch & ear-pull reactions, personal-space anti-overlap NPC separation, NPC-to-NPC eye-contact (`lookAtTarget`), and pergola/stepping-stone mesh batching (`-12` draw calls/eye).
+- Make the Giant 3D Screen Menu pinch-movable, pinch-activatable, host-summonable, and magnetically dockable to ARCore walls (`Wall-Snap`), while delegating main menu toggles to the unified host menu.
+- Replace interior TV text boards with animated 3D portal gateways, add branded architectural Experience Lobbies & dedicated experience guide NPCs (`VrHomeExperienceGuides`), balance `distributedCruciform` concentric rings, promote Fresnel animated water ripples & atmospheric depth fog to Home & Famous Malls, and add `HomeWorldInteractionResolver` unifying seats/benches/sofas/cinema chairs and multiplayer `peerSnapshots`/gaze/teleport hooks.
 - Require `vrlizate ^1.13.0`, which supplies `VrStickEdgeTurn` and the shared
   edge-turn input state used by the spatial lobby, and connect `vrlizate_search` directly in `vrlizate_home` and its standalone reference player (`example/`).
 - Reserve two-line title layout and enlarged subtitle/badge typography in `640 × 424` library cover rasters (`VrDemoLibraryPanel`).
