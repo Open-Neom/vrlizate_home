@@ -664,6 +664,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   @override
   void initState() {
     super.initState();
+    _currentLook = VirtualHomeWorldBuilder.defaultLookForTheme(widget.theme);
+    _lookName = VirtualHomeWorldBuilder.defaultLookNameForTheme(widget.theme);
     _hudHidden = widget.startInHeadsetMode;
     _libraryHiddenByUser = _bindings.startWithLibraryHidden;
     _qualityPreset = _bindings.initialQuality;
@@ -2398,7 +2400,23 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         for (final action in presentation.actions) {
           if (action.enabled &&
               _isDirectEntryRoomAction(action.id, roomId: room.id)) {
-            await onRoomAction(room, action.id);
+            final preview = DemoPreviewData(
+              demoId: room.id,
+              title: room.title,
+              subtitle: room.description,
+              description: room.description,
+              category: room.doorBadge ?? 'EXPERIENCIA VR',
+              controls: 'MANTÉN B PARA VOLVER AL NEXUS',
+              color: Color(room.accent),
+              icon: Icons.blur_circular_rounded,
+            );
+            await _bindings.onBeforeSuspendForLaunch?.call(context, preview);
+            if (!mounted) return;
+            try {
+              await onRoomAction(room, action.id);
+            } finally {
+              if (mounted) _bindings.onAfterResumeFromLaunch?.call();
+            }
             return;
           }
         }

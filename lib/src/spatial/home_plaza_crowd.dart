@@ -808,6 +808,80 @@ final class HomePlazaCrowd {
     final portals = layout.portals;
     final waypoints = layout.waypoints;
 
+    // Open-sky Nexus Observatory uses a calm, welcoming guide + 2 gentle
+    // explorers instead of a crowded shopping-mall crowd of 30+ storefront hosts.
+    final isNexusObservatory = layout.rooms.any((r) => r.id == 'nexus_rotunda');
+    if (isNexusObservatory) {
+      final guidePersona = _npcPersonas[1];
+      final guideVisitor = HomePlazaVisitorState(
+        id: 'plaza_social_1_b',
+        appearance: palettes[1].copyWith(voiceGender: guidePersona.$3),
+        routePoints: [vm.Vector3(2.4, 0, -4.4)],
+        storefrontLookYaw: const [null],
+        walkSpeed: 0,
+        phaseOffset: 0.4,
+        conversationalist: true,
+        partnerYaw: math.atan2(-2.4, 4.4),
+        displayName: guidePersona.$1,
+        role: 'Guía del Nexus',
+        nearestRoomTitle: portals.isNotEmpty ? portals.first.room.title : null,
+        ambientComment:
+            'Bienvenido al Nexus VRlizate. Cruza cualquier portal frente a ti o abre la Biblioteca con Y / Menú.',
+      );
+      visitors.add(guideVisitor);
+
+      final explorerSpecs = <(int, List<vm.Vector3>, String)>[
+        (
+          0,
+          [
+            vm.Vector3(-4.2, 0, -4.2),
+            vm.Vector3(-4.2, 0, -10.0),
+            vm.Vector3(4.2, 0, -10.0),
+            vm.Vector3(4.2, 0, -4.2),
+          ],
+          'Cada portal te lleva a un mundo con objetivo y controles propios.',
+        ),
+        (
+          2,
+          [
+            vm.Vector3(-8.5, 0, 2.2),
+            vm.Vector3(-3.0, 0, 8.5),
+            vm.Vector3(8.5, 0, 2.2),
+            vm.Vector3(3.0, 0, -8.5),
+          ],
+          'Desde la Biblioteca puedes filtrar juegos, cine 24/7 y productividad XR.',
+        ),
+      ];
+      for (final (idx, route, comment) in explorerSpecs) {
+        final persona = _npcPersonas[(idx + 2) % _npcPersonas.length];
+        visitors.add(
+          HomePlazaVisitorState(
+            id: 'nexus_explorer_$idx',
+            appearance: palettes[(idx + 2) % palettes.length].copyWith(
+              voiceGender: persona.$3,
+            ),
+            routePoints: route,
+            storefrontLookYaw: List<double?>.filled(route.length, null),
+            walkSpeed: 0.72,
+            phaseOffset: idx * 1.9,
+            conversationalist: false,
+            displayName: persona.$1,
+            role: 'Explorador del Nexus',
+            nearestRoomTitle:
+                portals.isNotEmpty ? portals[idx % portals.length].room.title : null,
+            ambientComment: comment,
+          ),
+        );
+      }
+
+      return HomePlazaCrowd._(
+        visitors: visitors,
+        theme: theme,
+        elevations: layout.elevations,
+        initialExchanges: const [],
+      );
+    }
+
     // Extract walkable open-plaza hubs (corridors, crossroads, wings, rotunda),
     // skipping portal-interior waypoints so paths stay cleanly in open avenues.
     final corridorHubs = <vm.Vector3>[

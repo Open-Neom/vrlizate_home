@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -11,9 +12,13 @@ import 'package:vrlizate_scene/vrlizate_scene.dart'
         VrAnimatedWaterController,
         VrAtmosphericFogProfile,
         VrLook,
+        VrParticleBudget,
+        VrParticles,
         VrPeerAvatarStage,
+        VrQualityPreset,
         VrQualityTier,
         VrSky,
+        VrStarfieldRequest,
         VrTextBitmap,
         VrTextLabel,
         VrTextRaster;
@@ -47,6 +52,17 @@ class VirtualHomeWorldBuilder {
     bloomIntensity: .15,
     ambientOcclusion: true,
   );
+
+  /// Default post-processing look paired with [theme]: dark themes (`aurora`,
+  /// `midnight`) use [VrLook.stellar] for crisp portal bloom under the star
+  /// dome; `daylight` uses [naturalLook].
+  static VrLook defaultLookForTheme(VrHomeThemeData theme) =>
+      theme.id == 'daylight' ? naturalLook : VrLook.stellar;
+
+  static String defaultLookNameForTheme(VrHomeThemeData theme) =>
+      theme.id == 'daylight' ? 'Natural' : 'Estelar';
+
+  bool get _isDarkAtmosphere => theme.id != 'daylight';
 
   VirtualHomeWorldBuilder({
     Iterable<HomeExhibit> exhibits = const [],
@@ -336,23 +352,31 @@ class VirtualHomeWorldBuilder {
     _setupShowcases(scene, root);
     scene.add(root);
     _setupLabels(scene, root, generation);
+    _attachPortalAndAmbientParticles(scene, root, generation);
   }
 
-  /// Attaches a real physical sky dome + HDR image-based lighting (IBL)
-  /// aligned with the gallery's directional sunlight so honed stone, brushed
-  /// bronze trims, glass accents, and avatars receive authentic sky/sun
-  /// specular reflections and warm travertine floor bounce instead of flat
-  /// neutral grey lighting.
+  /// Attaches a real physical sky dome + HDR image-based lighting (IBL).
+  /// Dark themes (`aurora`, `midnight`) immediately install a deep cosmic
+  /// gradient for frame 0 and upgrade asynchronously to [VrSky.applyStars]
+  /// with a procedural starfield + nebula haze so the Nexus never flashes
+  /// beige/daylight.
   void _setupSkyAndIbl(Scene scene) {
-    final isDarkTheme = theme.id == 'midnight';
-    final sky = isDarkTheme
+    final isDark = _isDarkAtmosphere;
+    final isMidnight = theme.id == 'midnight';
+    final sky = isDark
         ? GradientSkySource(
-            zenithColor: vm.Vector3(0.05, 0.08, 0.20),
-            horizonColor: vm.Vector3(0.24, 0.28, 0.42),
-            groundColor: vm.Vector3(0.11, 0.10, 0.12),
+            zenithColor: isMidnight
+                ? vm.Vector3(0.03, 0.04, 0.14)
+                : vm.Vector3(0.02, 0.08, 0.16),
+            horizonColor: isMidnight
+                ? vm.Vector3(0.16, 0.16, 0.34)
+                : vm.Vector3(0.07, 0.22, 0.32),
+            groundColor: vm.Vector3(0.04, 0.06, 0.09),
             sunDirection: vm.Vector3(0.30, 0.80, -0.55),
-            sunColor: vm.Vector3(2.2, 2.0, 2.3),
-            sunSharpness: 220,
+            sunColor: isMidnight
+                ? vm.Vector3(1.6, 1.5, 2.2)
+                : vm.Vector3(1.4, 2.0, 2.2),
+            sunSharpness: 320,
           )
         : GradientSkySource(
             zenithColor: vm.Vector3(0.09, 0.29, 0.62),
@@ -365,10 +389,73 @@ class VirtualHomeWorldBuilder {
     VrSky.applyGradient(
       scene,
       sky,
-      intensity: isDarkTheme ? 0.78 : 0.92,
+      intensity: isDark ? 0.72 : 0.92,
       faceResolution: 64,
       equirectWidth: 256,
     );
+    if (isDark) {
+      unawaited(_applyStellarSky(scene, _generation));
+    }
+  }
+
+  Future<void> _applyStellarSky(Scene scene, int generation) async {
+    if (!_isDarkAtmosphere || generation != _generation) return;
+    final isMidnight = theme.id == 'midnight';
+    await VrSky.applyStars(
+      scene,
+      isCurrent: () => generation == _generation && _isDarkAtmosphere,
+      request: VrStarfieldRequest(
+        width: 1024,
+        height: 512,
+        seed: isMidnight ? 77 : 19,
+        starDensity: 1.15,
+        nebula: 0.62,
+        nebulaTint: isMidnight ? 0xFF3A2C6E : 0xFF14566B,
+        milkyWay: 0.68,
+        horizonGlow: 0.16,
+      ),
+      intensity: 0.78,
+    );
+  }
+
+  void _attachPortalAndAmbientParticles(
+    Scene scene,
+    Node root,
+    int generation,
+  ) {
+    if (!_isDarkAtmosphere) return;
+    final preset = switch (_textureTier) {
+      VrQualityTier.low => VrQualityPreset.low,
+      VrQualityTier.high => VrQualityPreset.high,
+      VrQualityTier.ultra => VrQualityPreset.ultra,
+      _ => VrQualityPreset.medium,
+    };
+    final budget = VrParticleBudget.forPreset(preset);
+    unawaited(() async {
+      await Scene.initializeStaticResources();
+      if (generation != _generation || !Scene.isReadyToRender) return;
+      final motes = VrParticles.dustMotes(
+        budget,
+        seed: 21,
+        halfExtents: vm.Vector3(10.0, 2.6, 10.0),
+      )..localTransform = vm.Matrix4.translationValues(0, 2.2, 0);
+      root.add(motes);
+      final maxSwirls = math.min(_roomPortals.length, 8);
+      for (var i = 0; i < maxSwirls; i++) {
+        final rig = _roomPortals[i];
+        final swirl = VrParticles.portalSwirl(
+          budget,
+          seed: 40 + i,
+          color: vm.Vector3(rig.glowR, rig.glowG, rig.glowB),
+          radius: 0.92,
+        )..localTransform = vm.Matrix4.translationValues(
+            rig.portalX,
+            1.54,
+            rig.portalZ,
+          );
+        root.add(swirl);
+      }
+    }());
   }
 
   /// Applies tier-gated architectural realism polish (subtle Screen-Space
@@ -426,12 +513,15 @@ class VirtualHomeWorldBuilder {
     required bool enableShadows,
     required int shadowMapResolution,
   }) {
+    final isDark = _isDarkAtmosphere;
     final isMidnight = theme.id == 'midnight';
     _sunLight = DirectionalLight(
-      color: isMidnight
-          ? vm.Vector3(0.84, 0.89, 1.0)
+      color: isDark
+          ? (isMidnight
+                ? vm.Vector3(0.84, 0.86, 1.0)
+                : vm.Vector3(0.78, 0.94, 1.0))
           : vm.Vector3(1.0, 0.94, 0.84),
-      intensity: isMidnight ? 2.4 : 3.1,
+      intensity: isDark ? 2.25 : 3.1,
       castsShadow: enableShadows,
       // Keep the shadow budget local to the plaza instead of the renderer's
       // four cascades extending 150 m. These are rasterized shadow maps.
@@ -522,33 +612,44 @@ class VirtualHomeWorldBuilder {
     // Vertex colors keep authored room palettes in six shared architectural
     // materials: sunlit warm travertine, alabaster limewash, natural European
     // oak, satin anodized champagne-bronze trim, and warm wool bouclé textiles.
+    final isDark = _isDarkAtmosphere;
     final isMidnight = theme.id == 'midnight';
     final palette = <HomeLobbyFinish, int>{
-      HomeLobbyFinish.stone: isMidnight
-          ? const Color(0xFF4F5462).toARGB32()
+      HomeLobbyFinish.stone: isDark
+          ? (isMidnight
+                ? const Color(0xFF3E4256).toARGB32()
+                : const Color(0xFF1D2D3B).toARGB32())
           : Color.lerp(
               const Color(0xFFDCD4C7),
               theme.surface,
               .10,
             )!.toARGB32(),
-      HomeLobbyFinish.plaster: isMidnight
-          ? const Color(0xFF5D6170).toARGB32()
+      HomeLobbyFinish.plaster: isDark
+          ? (isMidnight
+                ? const Color(0xFF4B4E64).toARGB32()
+                : const Color(0xFF223646).toARGB32())
           : Color.lerp(
               const Color(0xFFEBE6DD),
               theme.surface,
               .06,
             )!.toARGB32(),
-      HomeLobbyFinish.oak: isMidnight
-          ? const Color(0xFF8C6B4E).toARGB32()
+      HomeLobbyFinish.oak: isDark
+          ? (isMidnight
+                ? const Color(0xFF715A4B).toARGB32()
+                : const Color(0xFF4F5D66).toARGB32())
           : const Color(0xFFC29B70).toARGB32(),
-      HomeLobbyFinish.trim: isMidnight
-          ? const Color(0xFF6B6578).toARGB32()
+      HomeLobbyFinish.trim: isDark
+          ? (isMidnight
+                ? const Color(0xFF7B6F99).toARGB32()
+                : const Color(0xFF3E707D).toARGB32())
           : const Color(0xFF6A5E52).toARGB32(),
-      HomeLobbyFinish.fabric: isMidnight
-          ? Color.lerp(const Color(0xFF5B5570), theme.accent, .28)!.toARGB32()
+      HomeLobbyFinish.fabric: isDark
+          ? Color.lerp(const Color(0xFF293B4D), theme.accent, .30)!.toARGB32()
           : Color.lerp(const Color(0xFF6E7D7B), theme.accent, .20)!.toARGB32(),
-      HomeLobbyFinish.rug: isMidnight
-          ? const Color(0xFF474659).toARGB32()
+      HomeLobbyFinish.rug: isDark
+          ? (isMidnight
+                ? const Color(0xFF37354C).toARGB32()
+                : const Color(0xFF192836).toARGB32())
           : const Color(0xFFCEC6B9).toARGB32(),
     };
     const roughness = <HomeLobbyFinish, double>{
@@ -600,7 +701,9 @@ class VirtualHomeWorldBuilder {
       final variant = _HomeElevationVariant(
         node: elevationNode,
         elevations: ecosystemLayout.elevations,
-        color: isMidnight ? 0xFF474354 : 0xFFE5DDD0,
+        color: isDark
+            ? (isMidnight ? 0xFF3B384C : 0xFF1C2D3C)
+            : 0xFFE5DDD0,
         pbrMaterial: materials[HomeLobbyFinish.stone]!,
         bakedMaterial: bakedMaterials[HomeLobbyFinish.stone]!,
       )..apply(baked: _bakedArchitecture);
@@ -622,6 +725,7 @@ class VirtualHomeWorldBuilder {
   /// Mirror catching real Sky IBL & Screen-Space Reflections) without altering
   /// walking collision or portal sightlines.
   void _setupAtriumArchitecturalFeatures(Node root) {
+    final isDark = _isDarkAtmosphere;
     final isMidnight = theme.id == 'midnight';
     final isHomeArrivalPlaza = ecosystemLayout.rooms.any(
       (r) => r.id == 'ecosystem_corridor' && r.minZ >= 10.0,
@@ -634,7 +738,9 @@ class VirtualHomeWorldBuilder {
       // Rhythmic architectural European-oak pergola ribs overhead casting
       // sunlit bands across the travertine plaza floor — batched into 1 GPU
       // draw call (saving 9 main-pass and 9 shadow-pass draws per eye).
-      final ribColor = isMidnight ? 0xFF6A533E : 0xFFB89062;
+      final ribColor = isDark
+          ? (isMidnight ? 0xFF534866 : 0xFF284252)
+          : 0xFFB89062;
       final ribMat = _matte(
         ribColor,
         roughness: 0.56,
@@ -696,16 +802,17 @@ class VirtualHomeWorldBuilder {
     // - Famous Malls (`marina_canal_water_*` / `artz_water_mirror_*`): upgrade
     //   authored canal and reflecting-pool strips with physical mirror water!
     final waterMat = PhysicallyBasedMaterial()
-      ..baseColorFactor = isMidnight
-          ? vm.Vector4(0.015, 0.045, 0.075, 1.0)
+      ..baseColorFactor = isDark
+          ? vm.Vector4(0.012, 0.048, 0.078, 1.0)
           : vm.Vector4(0.025, 0.095, 0.125, 1.0)
-      ..roughnessFactor = 0.05
-      ..metallicFactor = 0.16
+      ..roughnessFactor = 0.04
+      ..metallicFactor = 0.22
       ..vertexColorWeight = 0;
 
     final waterBoxes = ecosystemLayout.boxes
         .where(
           (b) =>
+              b.name.startsWith('ecosystem_nexus_water_') ||
               b.name.startsWith('ecosystem_marina_canal_water_') ||
               b.name.startsWith('ecosystem_artz_water_mirror_') ||
               b.name == 'ecosystem_marina_oculus_water' ||
@@ -750,7 +857,7 @@ class VirtualHomeWorldBuilder {
     );
 
     final curbMat = _matte(
-      isMidnight ? 0xFF555164 : 0xFF6B5F52,
+      isDark ? (isMidnight ? 0xFF555164 : 0xFF284654) : 0xFF6B5F52,
       roughness: 0.28,
       metallic: 0.78,
     );
@@ -783,7 +890,9 @@ class VirtualHomeWorldBuilder {
     );
     // Flush travertine stepping-stone pavers spanning the central axis across
     // the water mirror — batched into 1 GPU draw call.
-    final paverColor = isMidnight ? 0xFF565265 : 0xFFEAE2D4;
+    final paverColor = isDark
+        ? (isMidnight ? 0xFF565265 : 0xFF243847)
+        : 0xFFEAE2D4;
     final paverMat = _matte(
       paverColor,
       roughness: 0.52,
@@ -834,12 +943,13 @@ class VirtualHomeWorldBuilder {
       (portal) => portal.room.purpose == VrHomeRoomPurpose.avatar,
     )) {
       final prefix = 'ecosystem_${portal.room.id}_';
-      final platform = ecosystemLayout.boxes.firstWhere(
-        (box) => box.name == '${prefix}avatar_platform',
-      );
-      final lounge = ecosystemLayout.boxes.firstWhere(
-        (box) => box.name == '${prefix}showcase_lounge_clearance',
-      );
+      final platform = ecosystemLayout.boxes
+          .where((box) => box.name == '${prefix}avatar_platform')
+          .firstOrNull;
+      final lounge = ecosystemLayout.boxes
+          .where((box) => box.name == '${prefix}showcase_lounge_clearance')
+          .firstOrNull;
+      if (platform == null || lounge == null) continue;
       final fallback = Node(name: '${prefix}mannequin_fallback');
       final boxes = ecosystemLayout.boxes.where(
         (box) => box.name.startsWith('${prefix}avatar_mannequin_'),
@@ -1531,20 +1641,38 @@ class VirtualHomeWorldBuilder {
         instructions.node.shadowCastingMode = ShadowCastingMode.off;
         if (generation == _generation) root.add(instructions.node);
       } else if (plazaBannerText != null) {
+        final isNexus = ecosystemLayout.rooms.any(
+          (r) => r.id == 'nexus_rotunda',
+        );
         final sign = await _createRoomSign(
           plazaBannerText!,
-          height: .72,
-          maxWorldWidth: 5.8,
+          height: isNexus ? .66 : .72,
+          maxWorldWidth: isNexus ? 5.2 : 5.8,
           maxLines: 2,
           maxWidthPx: 2000,
           name: 'ecosystem_wing_sign',
         );
         if (generation != _generation) return;
-        sign.node.localTransform = vm.Matrix4.translationValues(0, 5.55, -17.35)
+        sign.node.localTransform = vm.Matrix4.translationValues(
+          0,
+          isNexus ? 5.15 : 5.55,
+          isNexus ? -15.4 : -17.35,
+        )
           ..rotateX(math.pi / 2)
           ..scaleByVector3(vm.Vector3(-1, 1, 1));
         sign.node.raycastable = false;
         root.add(sign.node);
+        if (isNexus) {
+          final hint = await VrTextLabel.create(
+            'Cruza cualquier portal · Stick: caminar · Y / Menú: Biblioteca completa',
+            center: vm.Vector3(0, 3.82, -12.6),
+            height: 0.14,
+            maxWidthPx: 2200,
+            name: 'home_walk_instructions',
+          );
+          hint.node.shadowCastingMode = ShadowCastingMode.off;
+          if (generation == _generation) root.add(hint.node);
+        }
       }
     } catch (error) {
       // Geometry remains usable if optional labels cannot allocate GPU text.
@@ -1672,7 +1800,28 @@ class VirtualHomeWorldBuilder {
   }
 
   void _installThemeSkyEnvironment(Scene scene) {
+    final isDark = _isDarkAtmosphere;
     final isMidnight = theme.id == 'midnight';
+    if (isDark) {
+      final fogHorizon = isMidnight
+          ? vm.Vector3(0.08, 0.08, 0.19)
+          : vm.Vector3(0.04, 0.13, 0.20);
+      _baseFogColor = fogHorizon.clone();
+      _baseFogDensity = isMidnight ? 0.0040 : 0.0034;
+      _immersionFogDirty = false;
+      VrAtmosphericFogProfile(
+        enabled: true,
+        color: fogHorizon,
+        density: _baseFogDensity,
+        maxOpacity: 0.44,
+        heightFalloff: 0.045,
+        cutoffDistance: 220.0,
+        skyColorInfluence: 0.20,
+        sunInScatter: 0.06,
+      ).applyTo(scene);
+      unawaited(_applyStellarSky(scene, _generation));
+      return;
+    }
     final zenith = Color.lerp(
       const Color(0xFF4F82B8),
       theme.secondary,
@@ -1717,7 +1866,7 @@ class VirtualHomeWorldBuilder {
       )
       ..environmentIntensity = 0.82;
     _baseFogColor = sky.horizonColor.clone();
-    _baseFogDensity = isMidnight ? 0.0042 : 0.0030;
+    _baseFogDensity = 0.0030;
     _immersionFogDirty = false;
     VrAtmosphericFogProfile(
       enabled: true,
@@ -1727,7 +1876,7 @@ class VirtualHomeWorldBuilder {
       heightFalloff: 0.045,
       cutoffDistance: 220.0,
       skyColorInfluence: 0.24,
-      sunInScatter: isMidnight ? 0.08 : 0.16,
+      sunInScatter: 0.16,
     ).applyTo(scene);
   }
 

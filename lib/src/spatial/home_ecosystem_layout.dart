@@ -3237,6 +3237,493 @@ class HomeEcosystemLayout {
     return result;
   }
 
+  /// Open-sky **Nexus Dimensional** observatory centered on `(0, 0)`.
+  ///
+  /// Places the viewer directly atop a low astrolabe dais under the star dome,
+  /// surrounded by a 4-quadrant reflecting water mirror, radial walkways, and
+  /// pure dimensional portal shrines (zero mall corridors, canopies, or
+  /// storefront windows). Pass the resulting layout to
+  /// `VrHomeSpatialBindings.customEcosystemLayout` with
+  /// `includeLobbyBackdrop: false`.
+  factory HomeEcosystemLayout.nexusObservatory(
+    Iterable<VrHomeEcosystemRoom> rooms, {
+    Iterable<VrWorldEntity>? worldObjects,
+  }) => _buildNexusObservatory(
+    List<VrHomeEcosystemRoom>.unmodifiable(rooms),
+    worldObjects: worldObjects,
+  );
+
+  static HomeEcosystemLayout _buildNexusObservatory(
+    List<VrHomeEcosystemRoom> supplied, {
+    Iterable<VrWorldEntity>? worldObjects,
+  }) {
+    final objects = VrWorldRegistry(
+      world: HomeWorldObjects.world,
+      maxEntities: 128,
+    );
+    if (worldObjects != null) {
+      for (final entity in worldObjects) {
+        objects.add(entity);
+      }
+    }
+
+    const halfSpan = 16.5;
+    const shrineDepth = 6.2;
+    const shrineHalfWidth = 3.2;
+    const doorHalfW = 2.6;
+
+    final spaces = <HomeRoom>[
+      const HomeRoom(
+        'nexus_rotunda',
+        'Nexus Dimensional VRlizate',
+        -halfSpan,
+        halfSpan,
+        -halfSpan,
+        halfSpan,
+      ),
+    ];
+
+    final boxes = <HomeLobbyBox>[];
+    void nBox(
+      String name,
+      double x,
+      double y,
+      double z,
+      double width,
+      double height,
+      double depth, [
+      HomeLobbyFinish finish = HomeLobbyFinish.stone,
+      int? color,
+      HomeLobbyShape shape = HomeLobbyShape.cuboid,
+      bool walkable = false,
+      String zone = 'nexus',
+    ]) {
+      boxes.add(
+        HomeLobbyBox(
+          'ecosystem_$name',
+          x: x,
+          y: y,
+          z: z,
+          width: width,
+          height: height,
+          depth: depth,
+          finish: finish,
+          shape: shape,
+          color: color,
+          zone: zone,
+          walkable: walkable,
+        ),
+      );
+    }
+
+    // Main obsidian stone observatory deck.
+    nBox(
+      'nexus_floor',
+      0,
+      -0.12,
+      0,
+      halfSpan * 2,
+      0.24,
+      halfSpan * 2,
+      HomeLobbyFinish.stone,
+      0xFF131E2A,
+      HomeLobbyShape.cuboid,
+      true,
+    );
+
+    // Central astrolabe dais rings (walkable flush inlays atop the soft radial
+    // elevation at (0, 0)).
+    const daisH = 0.16;
+    nBox(
+      'nexus_astrolabe_outer',
+      0,
+      daisH + 0.006,
+      0,
+      7.4,
+      0.012,
+      7.4,
+      HomeLobbyFinish.trim,
+      0xFF285566,
+      HomeLobbyShape.cylinder,
+      true,
+    );
+    nBox(
+      'nexus_astrolabe_mid',
+      0,
+      daisH + 0.012,
+      0,
+      5.0,
+      0.012,
+      5.0,
+      HomeLobbyFinish.stone,
+      0xFF182836,
+      HomeLobbyShape.cylinder,
+      true,
+    );
+    nBox(
+      'nexus_astrolabe_core',
+      0,
+      daisH + 0.018,
+      0,
+      1.9,
+      0.012,
+      1.9,
+      HomeLobbyFinish.trim,
+      0xFF00B8D4,
+      HomeLobbyShape.cylinder,
+      true,
+    );
+
+    // Subtle radial walkway runners pointing toward the four cardinal portal
+    // axes, leaving the 4 diagonal quadrants open for reflecting water mirrors.
+    for (final axis in const ['ns', 'ew']) {
+      final isNs = axis == 'ns';
+      nBox(
+        'nexus_walkway_$axis',
+        0,
+        0.008,
+        0,
+        isNs ? 3.8 : halfSpan * 1.92,
+        0.016,
+        isNs ? halfSpan * 1.92 : 3.8,
+        HomeLobbyFinish.stone,
+        0xFF1D2E3E,
+        HomeLobbyShape.cuboid,
+        true,
+      );
+    }
+
+    // 4-quadrant reflecting water mirror pools (automatically upgraded to
+    // animated SSR mirror water by VirtualHomeWorldBuilder).
+    for (final sx in const [-1.0, 1.0]) {
+      for (final sz in const [-1.0, 1.0]) {
+        final wx = sx * 6.4;
+        final wz = sz * 6.4;
+        nBox(
+          'nexus_water_curb_${sx.toInt()}_${sz.toInt()}',
+          wx,
+          0.008,
+          wz,
+          4.45,
+          0.016,
+          4.45,
+          HomeLobbyFinish.trim,
+          0xFF244859,
+          HomeLobbyShape.cuboid,
+          true,
+        );
+        nBox(
+          'nexus_water_quad_${sx.toInt()}_${sz.toInt()}',
+          wx,
+          0.010,
+          wz,
+          4.20,
+          0.014,
+          4.20,
+          HomeLobbyFinish.stone,
+          0xFF0A2433,
+          HomeLobbyShape.cuboid,
+          true,
+        );
+      }
+    }
+
+    // 8 slender observatory obelisk pillars framing the perimeter under the open
+    // star dome (non-blocking sightlines to every portal).
+    const pillarCoords = <(double, double)>[
+      (-14.6, -14.6),
+      (14.6, -14.6),
+      (-14.6, 14.6),
+      (14.6, 14.6),
+      (-15.6, -9.8),
+      (15.6, -9.8),
+      (-15.6, 9.8),
+      (15.6, 9.8),
+    ];
+    for (var i = 0; i < pillarCoords.length; i++) {
+      final (px, pz) = pillarCoords[i];
+      nBox(
+        'nexus_pillar_base_$i',
+        px,
+        0.16,
+        pz,
+        0.92,
+        0.32,
+        0.92,
+        HomeLobbyFinish.trim,
+        0xFF254556,
+        HomeLobbyShape.beveledBox,
+      );
+      nBox(
+        'nexus_pillar_shaft_$i',
+        px,
+        3.25,
+        pz,
+        0.44,
+        5.85,
+        0.44,
+        HomeLobbyFinish.stone,
+        0xFF1A2B3C,
+        HomeLobbyShape.cylinder,
+      );
+      nBox(
+        'nexus_pillar_crown_$i',
+        px,
+        6.26,
+        pz,
+        0.74,
+        0.22,
+        0.74,
+        HomeLobbyFinish.trim,
+        0xFF38BDF8,
+        HomeLobbyShape.beveledBox,
+      );
+    }
+
+    // Place up to 8 dimensional portal shrines symmetrically around the
+    // observatory perimeter: North (-Z) first so the viewer sees glowing
+    // dimensional portals straight ahead on Frame 1.
+    const slotDefs = <(HomePortalFacing facing, double cx, double cz)>[
+      (HomePortalFacing.north, -5.6, -halfSpan),
+      (HomePortalFacing.north, 5.6, -halfSpan),
+      (HomePortalFacing.west, -halfSpan, 0.0),
+      (HomePortalFacing.east, halfSpan, 0.0),
+      (HomePortalFacing.south, -5.6, halfSpan),
+      (HomePortalFacing.south, 5.6, halfSpan),
+      (HomePortalFacing.west, -halfSpan, -9.4),
+      (HomePortalFacing.east, halfSpan, -9.4),
+    ];
+
+    final portals = <HomeEcosystemPortal>[];
+    final waypoints = <HomeLobbyWaypoint>[
+      const HomeLobbyWaypoint(
+        'center',
+        'Centro del Nexus',
+        0,
+        0,
+        roomId: 'nexus_rotunda',
+      ),
+      const HomeLobbyWaypoint(
+        'nexus_north',
+        'Portales Norte',
+        0,
+        -10.5,
+        roomId: 'nexus_rotunda',
+      ),
+      const HomeLobbyWaypoint(
+        'nexus_west',
+        'Portal Oeste',
+        -10.5,
+        0,
+        roomId: 'nexus_rotunda',
+      ),
+      const HomeLobbyWaypoint(
+        'nexus_east',
+        'Portal Este',
+        10.5,
+        0,
+        roomId: 'nexus_rotunda',
+      ),
+      const HomeLobbyWaypoint(
+        'nexus_south',
+        'Portales Sur',
+        0,
+        10.5,
+        roomId: 'nexus_rotunda',
+      ),
+    ];
+
+    final placedCount = math.min(supplied.length, slotDefs.length);
+    for (var i = 0; i < placedCount; i++) {
+      final room = supplied[i];
+      final (facing, cx, cz) = slotDefs[i];
+      final identity = HomeRoomIdentity.forRoom(room);
+      final isNs =
+          facing == HomePortalFacing.north || facing == HomePortalFacing.south;
+      final side = facing == HomePortalFacing.west
+          ? -1.0
+          : facing == HomePortalFacing.east
+          ? 1.0
+          : 0.0;
+      final zSide = facing == HomePortalFacing.north
+          ? -1.0
+          : facing == HomePortalFacing.south
+          ? 1.0
+          : 0.0;
+
+      final minX = isNs
+          ? cx - shrineHalfWidth
+          : (side < 0 ? cx - shrineDepth : cx);
+      final maxX = isNs
+          ? cx + shrineHalfWidth
+          : (side < 0 ? cx : cx + shrineDepth);
+      final minZ = isNs
+          ? (zSide < 0 ? cz - shrineDepth : cz)
+          : cz - shrineHalfWidth;
+      final maxZ = isNs
+          ? (zSide < 0 ? cz : cz + shrineDepth)
+          : cz + shrineHalfWidth;
+
+      final floor = HomeRoom(
+        'ecosystem_${room.id}',
+        room.title,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+      );
+      spaces.add(floor);
+
+      final portal = HomeEcosystemPortal(
+        room: room,
+        floor: floor,
+        side: isNs ? 0.0 : side,
+        z: isNs ? cz : cz,
+        facing: facing,
+        centerX: isNs ? cx : null,
+        customHalfFrontage: shrineHalfWidth,
+        customDoorHalfWidth: doorHalfW,
+      );
+      portals.add(portal);
+
+      // Clean dimensional shrine platform (no mall canopy, no shop display).
+      final midX = (minX + maxX) * 0.5;
+      final midZ = (minZ + maxZ) * 0.5;
+      final w = maxX - minX;
+      final d = maxZ - minZ;
+      final roomZone = 'room_${room.id}';
+      nBox(
+        '${room.id}_floor',
+        midX,
+        -0.12,
+        midZ,
+        w,
+        0.24,
+        d,
+        HomeLobbyFinish.stone,
+        0xFF142230,
+        HomeLobbyShape.cuboid,
+        true,
+        roomZone,
+      );
+      // Glowing threshold bar in the experience's signature accent color.
+      nBox(
+        '${room.id}_threshold_inlay',
+        portal.doorX,
+        0.012,
+        portal.doorZ,
+        isNs ? doorHalfW * 1.9 : 0.34,
+        0.024,
+        isNs ? 0.34 : doorHalfW * 1.9,
+        HomeLobbyFinish.trim,
+        identity.glow,
+        HomeLobbyShape.cuboid,
+        true,
+        roomZone,
+      );
+      // Low sculpted side wings flanking the portal gateway (open to the stars).
+      for (final wing in const [-1.0, 1.0]) {
+        if (isNs) {
+          nBox(
+            '${room.id}_wing_$wing',
+            cx + wing * (shrineHalfWidth - 0.14),
+            1.65,
+            midZ,
+            0.26,
+            3.3,
+            shrineDepth,
+            HomeLobbyFinish.plaster,
+            0xFF182838,
+            HomeLobbyShape.beveledBox,
+            false,
+            roomZone,
+          );
+        } else {
+          nBox(
+            '${room.id}_wing_$wing',
+            midX,
+            1.65,
+            cz + wing * (shrineHalfWidth - 0.14),
+            shrineDepth,
+            3.3,
+            0.26,
+            HomeLobbyFinish.plaster,
+            0xFF182838,
+            HomeLobbyShape.beveledBox,
+            false,
+            roomZone,
+          );
+        }
+      }
+      // Back wall behind the portal aperture so the gateway feels anchored.
+      if (isNs) {
+        nBox(
+          '${room.id}_back',
+          cx,
+          1.95,
+          portal.outerZ,
+          w,
+          3.9,
+          0.26,
+          HomeLobbyFinish.plaster,
+          0xFF111D2A,
+          HomeLobbyShape.cuboid,
+          false,
+          roomZone,
+        );
+      } else {
+        nBox(
+          '${room.id}_back',
+          portal.outerX,
+          1.95,
+          cz,
+          0.26,
+          3.9,
+          d,
+          HomeLobbyFinish.plaster,
+          0xFF111D2A,
+          HomeLobbyShape.cuboid,
+          false,
+          roomZone,
+        );
+      }
+
+      // Waypoint standing comfortably in front of the portal shrine.
+      final standFrontX = isNs ? cx : cx - side * 2.6;
+      final standFrontZ = isNs ? cz - zSide * 2.6 : cz;
+      waypoints.add(
+        HomeLobbyWaypoint(
+          'portal_${room.id}',
+          room.title,
+          standFrontX,
+          standFrontZ,
+          roomId: 'nexus_rotunda',
+        ),
+      );
+    }
+
+    // Gentle raised circular astrolabe dais centered on (0, 0).
+    final elevations = <HomeWalkableElevation>[
+      const HomeWalkableElevation.radialBowl(
+        id: 'nexus_central_dais',
+        centerX: 0,
+        centerZ: 0,
+        innerRadius: 2.8,
+        outerRadius: 4.1,
+        centerElevationMeters: daisH,
+      ),
+    ];
+
+    return HomeEcosystemLayout._(
+      spaces,
+      boxes,
+      portals,
+      objects.entities,
+      waypoints,
+      elevations: elevations,
+    );
+  }
+
   final List<HomeRoom> rooms;
   final List<HomeLobbyBox> boxes;
   final List<HomeEcosystemPortal> portals;
