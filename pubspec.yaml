@@ -4,6 +4,12 @@ version: 1.0.0
 homepage: https://github.com/Open-Neom/vrlizate_home
 repository: https://github.com/Open-Neom/vrlizate_home
 issue_tracker: https://github.com/Open-Neom/vrlizate_home/issues
+topics:
+  - vr
+  - virtual-reality
+  - spatial-ui
+  - three-d
+  - flutter
 environment:
   sdk: ^3.10.8
   flutter: '>=3.47.0'
@@ -15,12 +21,10 @@ dependencies:
   flutter_scene: ^0.24.3
   vrlizate: ^1.13.0
   vrlizate_scene: ^1.0.0
-  vrlizate_widgets: ^1.0.0
   vrlizate_joystick: ^1.0.0
   vector_math: ^2.2.0
   vrlizate_world: ^1.0.0
   vrlizate_physics: ^1.0.0
-  vrlizate_search: ^1.0.0
 
 dev_dependencies:
   flutter_test:

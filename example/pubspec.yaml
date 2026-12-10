@@ -6,22 +6,16 @@ environment:
   sdk: ^3.10.8
   flutter: '>=3.47.0'
 dependencies:
-  vrlizate_avatar:
-    path: ../../vrlizate_avatar
   flutter:
     sdk: flutter
   vrlizate_home:
     path: ../
-  path_provider: 2.1.6
-  vrlizate_apps:
-    path: ../../vrlizate_apps
-  vrlizate:
-    path: ../../vrlizate
-    version: ^1.13.0
-  vrlizate_joystick:
-    path: ../../vrlizate_joystick
-  vrlizate_scene:
-    path: ../../vrlizate_scene
+  vrlizate_avatar: ^1.0.0
+  vrlizate_apps: ^1.0.0
+  vrlizate: ^1.13.0
+  vrlizate_joystick: ^1.0.0
+  vrlizate_scene: ^1.0.0
+  path_provider: ^2.1.6
   flutter_scene: ^0.24.3
   vector_math: ^2.2.0
 dev_dependencies:

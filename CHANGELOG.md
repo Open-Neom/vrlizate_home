@@ -1,5 +1,7 @@
-## 1.0.0 - 2026-11-25
+## 1.0.0 - 2026-12-10
 
+- Add open-sky `HomeEcosystemLayout.nexusObservatory` dimensional observatory with astrolabe dais, 4 reflecting water mirrors, 8 pure dimensional portals, calm Nexus guide crowd, Aurora stellar nebula sky (`VrLook.stellar`), and ambient/portal particle effects (`VrParticles.dustMotes` / `portalSwirl`).
+- Wrap direct room portal entry with `onBeforeSuspendForLaunch` / `onAfterResumeFromLaunch` hooks for seamless portal transitions, clean up unused direct dependencies (`vrlizate_widgets`, `vrlizate_search`), and align `example/pubspec.yaml` to hosted SemVer constraints for `pub.dev` analysis.
 - Route `vrlizate_mudras` hands-free locomotion (`Padacāra` finger-walk, recenter, jump, Chakra-Turn 360° world rotation, Anjali Namaste NPC greeting) and two-hand breaststroke swim locomotion seamlessly into `VirtualHomeView` alongside the Joystick.
 - Add grabbable 3D plaza props (planters, orb, cube), playful NPC touch & ear-pull reactions, personal-space anti-overlap NPC separation, NPC-to-NPC eye-contact (`lookAtTarget`), and pergola/stepping-stone mesh batching (`-12` draw calls/eye).
 - Make the Giant 3D Screen Menu pinch-movable, pinch-activatable, host-summonable, and magnetically dockable to ARCore walls (`Wall-Snap`), while delegating main menu toggles to the unified host menu.
