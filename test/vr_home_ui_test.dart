@@ -93,7 +93,7 @@ void main() {
                 OutlinedButton(onPressed: () {}, child: const Text('Mando 3D')),
                 OutlinedButton(
                   onPressed: () {},
-                  child: const Text('Abrir .vrz'),
+                  child: const Text('Abrir .vrlz'),
                 ),
               ],
             ),
