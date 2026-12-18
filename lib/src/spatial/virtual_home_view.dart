@@ -5226,7 +5226,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             // 1. Stereoscopic 3D Spatial Scene with Head-Tracking and Dual Holographic Hands.
             // Isolated in its own Obx so status/zone/hover/overlay updates never rebuild the GPU view.
             Obx(() {
-              final homeSurfaceActive = _routeVisible && !_ui.isDemoActive.value;
+              final isDemoActive = _ui.isDemoActive.value;
+              final homeSurfaceActive = _routeVisible && !isDemoActive;
               if (!homeSurfaceActive) return const SizedBox.shrink();
               final currentLook = _ui.currentLook.value;
               final qualityPreset = _ui.qualityPreset.value;
@@ -5316,8 +5317,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             Positioned.fill(
               child: IgnorePointer(
                 child: Obx(() {
+                  final isDemoActive = _ui.isDemoActive.value;
                   if (!_routeVisible ||
-                      _ui.isDemoActive.value ||
+                      isDemoActive ||
                       _ui.hasWorldModal.value ||
                       !_ui.hudHidden.value) {
                     return const SizedBox.shrink();
@@ -5462,8 +5464,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
             // 3. Monoscopic preparation center HUD (zero rebuilds when hudHidden == true).
             Obx(() {
+              final isDemoActive = _ui.isDemoActive.value;
               if (!_routeVisible ||
-                  _ui.isDemoActive.value ||
+                  isDemoActive ||
                   _ui.hudHidden.value ||
                   (_ui.hasWorldModal.value && _ui.worldModalReady.value)) {
                 return const SizedBox.shrink();
@@ -5485,8 +5488,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
             // 4. Monoscopic preparation top controls.
             Obx(() {
+              final isDemoActive = _ui.isDemoActive.value;
               if (!_routeVisible ||
-                  _ui.isDemoActive.value ||
+                  isDemoActive ||
                   _ui.hasWorldModal.value ||
                   _ui.hudHidden.value) {
                 return const SizedBox.shrink();
@@ -5560,7 +5564,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       ),
     );
     return Obx(() {
-      final homeSurfaceActive = _routeVisible && !_ui.isDemoActive.value;
+      final isDemoActive = _ui.isDemoActive.value;
+      final homeSurfaceActive = _routeVisible && !isDemoActive;
       return Theme(
         data: widget.theme.materialTheme,
         child:
