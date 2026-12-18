@@ -821,6 +821,16 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             if (!_hasWorldModal) _cycleLibraryCategory(1);
           case VrHomeGamepadAction.toggleMainMenu:
             _summonOrToggleMainMenu(toggleIfAlreadyHere: true);
+          case VrHomeGamepadAction.scrollUp:
+            if (!_hasWorldModal) {
+              unawaited(_library?.moveFocus(VrLibraryDirection.up));
+            }
+          case VrHomeGamepadAction.scrollDown:
+            if (!_hasWorldModal) {
+              unawaited(_library?.moveFocus(VrLibraryDirection.down));
+            }
+          case VrHomeGamepadAction.togglePassthrough:
+            _bindings.onTogglePassthrough?.call();
           case VrHomeGamepadAction.none:
             break;
         }
@@ -3290,7 +3300,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           final movingStick =
               state.stickX.abs() > 0.12 || state.stickY.abs() > 0.12;
           final holdATurbo = _remoteAHoldSeconds >= 0.22 && movingStick;
-          final turboHeld = _isRemoteConnected && (state.btnZL || holdATurbo);
+          final turboHeld =
+              _homeGamepad.isSprintHeld ||
+              (_isRemoteConnected && (state.btnZL || holdATurbo));
           _rig.eyeCenter = _locomotion.applySmoothRigLocomotion(
             rig: _rig,
             stickX: stickMoveX,
@@ -3305,9 +3317,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             manualLook: turnRate.abs() > 0.015,
             turbo: turboHeld,
             dt: frameDt,
-            speed: 1.6,
-            maxSpeed: 4.8,
-            accelerationSeconds: 2.4,
+            speed: 2.6,
+            maxSpeed: 5.8,
+            accelerationSeconds: 1.4,
             walkSpace: _walkSpace,
           );
           // Apply vertical jump physics (`ZR` Saltar), smooth multi-elevation

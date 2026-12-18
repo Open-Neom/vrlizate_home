@@ -47,6 +47,9 @@ enum VrHomeGamepadAction {
   previousCategory,
   nextCategory,
   toggleMainMenu,
+  scrollUp,
+  scrollDown,
+  togglePassthrough,
 }
 
 /// Empty-space taps may reveal preparation only when no world modal owns
@@ -70,9 +73,13 @@ bool shouldLaserOwnHomeHover({
 /// The reference driver encodes X/Y/L2 as `trigger` plus a button payload.
 /// Reserve these events before the scene interprets a generic primary action.
 class VrHomeGamepadPolicy {
-  final List<bool> _held = List.filled(4, false);
+  final List<bool> _held = List.filled(7, false);
+  bool _sprintHeld = false;
   final VrSpatialInputState motion = VrSpatialInputState();
   final vm.Ray _ray = vm.Ray();
+
+  /// True while the user is holding `L3` (Sprint/Turbo) on LinYuvo KS31-04.
+  bool get isSprintHeld => _sprintHeld;
 
   /// Borrowed for one selection. Reproject from the current head pose, even
   /// when the controller has not moved since the previous frame.
@@ -107,6 +114,11 @@ class VrHomeGamepadPolicy {
           : VrHomeGamepadAction.primary;
     }
     final button = event.data?[VrGamepadDriver.buttonKey];
+    if (event.type == VrInputType.trigger && button == 'sprint') {
+      event.consume();
+      _sprintHeld = event.active;
+      return VrHomeGamepadAction.none;
+    }
     final isX =
         event.type == VrInputType.buttonX ||
         (event.type == VrInputType.trigger &&
@@ -126,20 +138,43 @@ class VrHomeGamepadPolicy {
             button == 'start' ||
             button == 'select' ||
             button == 'menu');
+    final isScrollUp =
+        event.type == VrInputType.trigger && button == 'scroll_up';
+    final isScrollDown =
+        event.type == VrInputType.trigger && button == 'scroll_down';
+    final isPassthrough =
+        event.type == VrInputType.trigger && button == 'passthrough';
     final isPrimary =
         event.type == VrInputType.trigger &&
         (button == null || button == VrGamepadButton.r2 || button == 'r2');
-    if (!isX && !isY && !isMenuToggle && !isPrimary) {
+    if (!isX &&
+        !isY &&
+        !isMenuToggle &&
+        !isScrollUp &&
+        !isScrollDown &&
+        !isPassthrough &&
+        !isPrimary) {
       // L2/unknown secondary triggers must never open the focused demo.
       if (event.type == VrInputType.trigger) event.consume();
       return VrHomeGamepadAction.none;
     }
     event.consume();
-    final index = isX ? 0 : (isY ? 1 : (isMenuToggle ? 3 : 2));
+    final index = isX
+        ? 0
+        : (isY
+              ? 1
+              : (isMenuToggle
+                    ? 3
+                    : (isScrollUp
+                          ? 4
+                          : (isScrollDown ? 5 : (isPassthrough ? 6 : 2)))));
     final pressed = event.active && !_held[index];
     _held[index] = event.active;
     if (!pressed) return VrHomeGamepadAction.none;
     if (isMenuToggle) return VrHomeGamepadAction.toggleMainMenu;
+    if (isScrollUp) return VrHomeGamepadAction.scrollUp;
+    if (isScrollDown) return VrHomeGamepadAction.scrollDown;
+    if (isPassthrough) return VrHomeGamepadAction.togglePassthrough;
     return isX
         ? VrHomeGamepadAction.previousCategory
         : (isY
@@ -149,6 +184,7 @@ class VrHomeGamepadPolicy {
 
   void reset() {
     _held.fillRange(0, _held.length, false);
+    _sprintHeld = false;
     motion.reset();
   }
 }

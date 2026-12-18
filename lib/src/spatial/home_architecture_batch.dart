@@ -352,6 +352,18 @@ class _ArchitectureMeshBuilder {
     final distances = _ellipseDistances(h[0], h[2]);
     final rings = <List<int>>[];
     final meridians = List<double>.filled(radialSegments + 1, 0);
+    // Subtle inward botanical foliage cluster carving for tree/shrub crowns
+    // (strictly <= 1.0 radial scale so conservative room/collision bounds hold).
+    final lowerName = box.name.toLowerCase();
+    final isBotanical =
+        lowerName.contains('tree') ||
+        lowerName.contains('crown') ||
+        lowerName.contains('canopy') ||
+        lowerName.contains('foliage') ||
+        lowerName.contains('shrub') ||
+        lowerName.contains('bush') ||
+        lowerName.contains('plant');
+    final seedPhase = (box.x * 1.7 + box.z * 2.3);
     for (var row = 0; row <= latitudeBands; row++) {
       final theta = row * math.pi / latitudeBands;
       final sin = math.sin(theta), cos = math.cos(theta);
@@ -360,7 +372,20 @@ class _ArchitectureMeshBuilder {
       for (var col = 0; col <= radialSegments; col++) {
         final phi = col * 2 * math.pi / radialSegments;
         final cx = math.cos(phi), sz = math.sin(phi);
-        final p = [h[0] * sin * cx, h[1] * cos, h[2] * sin * sz];
+        var radialCarve = 1.0;
+        if (isBotanical && row > 0 && row < latitudeBands) {
+          final lobe =
+              0.5 +
+              0.5 *
+                  (0.62 * math.sin(3 * phi + seedPhase) * math.sin(2 * theta) +
+                      0.38 * math.cos(5 * phi - 1.5 * theta + seedPhase));
+          radialCarve = 0.84 + 0.16 * lobe.clamp(0.0, 1.0);
+        }
+        final p = [
+          h[0] * sin * cx * radialCarve,
+          h[1] * cos * (0.94 + 0.06 * radialCarve),
+          h[2] * sin * sz * radialCarve,
+        ];
         if (row > 0) {
           final ds = sin - math.sin(previousTheta);
           final dy = h[1] * (cos - math.cos(previousTheta));

@@ -25,7 +25,7 @@ void main() {
       look.applyTo(settings, preset);
       final detailed = preset.tier.index >= VrQualityTier.high.index;
       expect(settings.ambientOcclusionEnabled, detailed);
-      expect(settings.bloomEnabled, preset == VrQualityPreset.ultra);
+      expect(settings.bloomEnabled, preset.bloomEnabled);
       expect(settings.exposure, 1);
       expect(settings.colorGradingEnabled, isFalse);
       expect(settings.fogEnabled, isFalse);

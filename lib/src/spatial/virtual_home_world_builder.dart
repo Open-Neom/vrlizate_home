@@ -159,7 +159,17 @@ class VirtualHomeWorldBuilder {
         'Expected a resolved Home light',
       ),
     };
-    VrSky.applyGradient(scene, sky, intensity: ibl);
+    final ShaderSkySource activeSky = switch (phase) {
+      VrHomeLighting.day => VrSky.physicalDay(sunDirection: sky.sunDirection),
+      VrHomeLighting.dawn => VrSky.physicalGoldenHour(
+        sunDirection: sky.sunDirection,
+      ),
+      VrHomeLighting.dusk => VrSky.physicalGoldenHour(
+        sunDirection: sky.sunDirection,
+      ),
+      _ => sky,
+    };
+    VrSky.applySky(scene, activeSky, intensity: ibl);
     _sunLight?.intensity = strength;
     _sunLight?.color = color;
     final rotation = vm.Quaternion.fromTwoVectors(

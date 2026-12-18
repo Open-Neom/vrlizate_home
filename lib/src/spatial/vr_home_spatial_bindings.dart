@@ -205,6 +205,7 @@ class VrHomeSpatialBindings {
     this.statusOverlayBuilder,
     this.spatialStatus,
     this.onOpenSpatialSettings,
+    this.onTogglePassthrough,
     this.onOpenCastSettings,
     this.onAssistantAction,
     this.assistantChanges,
@@ -333,6 +334,7 @@ class VrHomeSpatialBindings {
   final Widget Function(BuildContext, bool active, Widget child)? wrapContent;
   final WidgetBuilder? statusOverlayBuilder;
   final String? Function(BuildContext)? spatialStatus;
+  final VoidCallback? onTogglePassthrough;
   final void Function(BuildContext)? onOpenSpatialSettings;
 
   /// Optional host-owned spectator sharing. Home does not create a transport.
