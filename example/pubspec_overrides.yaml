@@ -30,3 +30,7 @@ dependency_overrides:
     path: ../../vrlizate_widgets
   vrlizate_world:
     path: ../../vrlizate_world
+  vrlizate_core:
+    path: ../../vrlizate_core
+  vrlizate_commons:
+    path: ../../vrlizate_commons

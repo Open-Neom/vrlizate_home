@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:vrlizate_avatar/vrlizate_avatar.dart';
 import 'package:flutter/material.dart';
+import 'package:sint/sint.dart';
 import 'package:vrlizate_commons/vrlizate_commons.dart'
     show VrDependencyBinder, VrTranslationRegistry;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -30,6 +31,7 @@ import 'portal_gaze_rearm.dart';
 import 'virtual_home_hud_coordinator.dart';
 import 'virtual_home_locomotion_controller.dart';
 import 'virtual_home_models.dart';
+import 'virtual_home_scene_controller.dart';
 import 'virtual_home_world_builder.dart';
 import 'vr_demo_library_model.dart';
 import 'vr_demo_library_panel.dart';
@@ -495,13 +497,36 @@ class VirtualHomeScene extends StatefulWidget {
 
 class _VirtualHomeSceneState extends State<VirtualHomeScene>
     with WidgetsBindingObserver {
+  late final String _controllerTag =
+      'virtual_home_scene_${identityHashCode(this)}';
+  late final VirtualHomeSceneController _ui;
+  bool _disposing = false;
+
   late final Scene _scene;
   late final StereoHeadRig _rig;
 
-  // Visual Quality & Looks
-  VrLook _currentLook = VirtualHomeWorldBuilder.naturalLook;
-  String _lookName = 'Natural';
-  late VrQualityPreset _qualityPreset;
+  // Visual Quality & Looks (backed by VirtualHomeSceneController)
+  VrLook get _currentLook => _ui.currentLook.peek;
+  set _currentLook(VrLook value) => _ui.setRx(_ui.currentLook, value);
+  String get _lookName => _ui.lookName.peek;
+  set _lookName(String value) => _ui.setRx(_ui.lookName, value);
+  VrQualityPreset get _qualityPreset => _ui.qualityPreset.peek;
+  set _qualityPreset(VrQualityPreset value) =>
+      _ui.setRx(_ui.qualityPreset, value);
+
+  void _batchUi(VoidCallback fn, {bool immediate = true}) {
+    if (_disposing) return;
+    _ui.runBatch(fn, immediate: immediate);
+  }
+
+  void _syncWorldModalUi({bool immediate = true}) {
+    if (_disposing) return;
+    _ui.syncWorldModal(
+      open: _hasWorldModal,
+      ready: _worldModalReady,
+      immediate: immediate,
+    );
+  }
 
   // Modular Subsystems
   late VirtualHomeWorldBuilder _worldBuilder;
@@ -567,17 +592,23 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   bool _libraryHiddenByUser = false;
   bool _modalLaserTriggerQueued = false;
   Node? _modalLaserTarget;
-  bool _isDemoActive = false;
-  bool _isEnteringDemo = false;
+  bool get _isDemoActive => _ui.isDemoActive.peek;
+  set _isDemoActive(bool value) => _ui.setRx(_ui.isDemoActive, value);
+  bool get _isEnteringDemo => _ui.isEnteringDemo.peek;
+  set _isEnteringDemo(bool value) => _ui.setRx(_ui.isEnteringDemo, value);
   bool _routeVisible = true;
-  bool get _homeSurfaceActive => _routeVisible && !_isDemoActive;
   bool _modalNavigationLatched = false;
   final VrDpadLatch _libraryDpadLatch = VrDpadLatch();
   bool _libraryDpadFocusActive = false;
 
-  bool _isRemoteConnected = false;
-  bool _remoteLaserMode = false;
-  bool _remoteLaserHitsTarget = false;
+  bool get _isRemoteConnected => _ui.isRemoteConnected.peek;
+  set _isRemoteConnected(bool value) =>
+      _ui.setRx(_ui.isRemoteConnected, value);
+  bool get _remoteLaserMode => _ui.remoteLaserMode.peek;
+  set _remoteLaserMode(bool value) => _ui.setRx(_ui.remoteLaserMode, value);
+  bool get _remoteLaserHitsTarget => _ui.remoteLaserHitsTarget.peek;
+  set _remoteLaserHitsTarget(bool value) =>
+      _ui.setRx(_ui.remoteLaserHitsTarget, value);
   bool _lastRemoteRecenter = false;
 
   // Interaction State
@@ -651,14 +682,17 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   Timer? _assistantRefreshTimer;
   bool _assistantPanelBuilding = false;
   bool _assistantRebuildQueued = false;
-  bool _assistantCapturing = false;
+  bool get _assistantCapturing => _ui.assistantCapturing.peek;
+  set _assistantCapturing(bool value) =>
+      _ui.setRx(_ui.assistantCapturing, value);
   (String, bool, bool, bool)? _assistantPanelSnapshot;
   bool _assistantShowPrompts = false;
   String? _assistantError;
   Map<String, String>? _assistantTarget;
   bool get _hasAssistant =>
       _bindings.prompts.isNotEmpty || _bindings.onAssistantAction != null;
-  String _currentZoneName = 'Biblioteca';
+  String get _currentZoneName => _ui.currentZoneName.peek;
+  set _currentZoneName(String value) => _ui.setRx(_ui.currentZoneName, value);
   double _time = 0.0;
   double _lastPosePublishTime = -99.0;
   double _lastPosePublishX = double.nan;
@@ -666,10 +700,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   double _lastPosePublishYaw = double.nan;
   String? _lastPosePublishZone;
   String? _lastPosePublishRoomId;
-  String _statusMessage =
-      'Usa el mando para caminar y enfocar un lugar o personaje.';
+  String get _statusMessage => _ui.statusMessage.peek;
+  set _statusMessage(String value) => _ui.setRx(_ui.statusMessage, value);
   // Open in touch-only preparation; hiding controls enters headset interaction.
-  bool _hudHidden = false;
+  bool get _hudHidden => _ui.hudHidden.peek;
+  set _hudHidden(bool value) => _ui.setRx(_ui.hudHidden, value);
 
   bool get _hasWorldModal =>
       _itzliOpen || _roomController.isOpen || _optionsOpen || _npcOpen;
@@ -690,11 +725,19 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     VrDependencyBinder.ensureNavigationRegistered();
     VrHomeTranslationConstants.registerTranslations();
     VrTranslationRegistry.ensureBaseLoaded();
-    _currentLook = VirtualHomeWorldBuilder.defaultLookForTheme(widget.theme);
-    _lookName = VirtualHomeWorldBuilder.defaultLookNameForTheme(widget.theme);
-    _hudHidden = widget.startInHeadsetMode;
+    _ui = Sint.put(
+      VirtualHomeSceneController(
+        initialLook: VirtualHomeWorldBuilder.defaultLookForTheme(widget.theme),
+        initialLookName: VirtualHomeWorldBuilder.defaultLookNameForTheme(
+          widget.theme,
+        ),
+        initialQuality: _bindings.initialQuality,
+        initialHudHidden: widget.startInHeadsetMode,
+        initialFlatConsole: vrHandheldConsoleMode.value,
+      ),
+      tag: _controllerTag,
+    );
     _libraryHiddenByUser = _bindings.startWithLibraryHidden;
-    _qualityPreset = _bindings.initialQuality;
     _worldBuilder = VirtualHomeWorldBuilder(
       exhibits: _bindings.exhibits,
       ecosystemRooms: _expandedEcosystemRooms,
@@ -737,7 +780,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         final action = _homeGamepad.handle(event);
         if (wasPointing != _gamepadMotion.pointerActive && mounted) {
           // Rebuild only on acquisition/release. StereoSceneView tracks motion.
-          setState(() {});
+          _ui.syncPointerInput(
+            isPointerActive: _gamepadMotion.pointerActive,
+            isGazeSuppressed: _arbiter.isGazeSuppressed,
+          );
         }
         if (_libraryDrag.active) {
           if (!_libraryDrag.byPhone &&
@@ -806,7 +852,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           reactionComment: '🙏 ¡Namaste! Paz y luz en la Gran Plaza.',
         );
         if (mounted) {
-          setState(
+          _batchUi(
             () => _statusMessage =
                 '🙏 Anjali · Namaste enviado — los visitantes de la plaza responden tu saludo',
           );
@@ -874,13 +920,16 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   }
 
   bool _pendingInitialPairing = false;
-  bool _isReturningFromPairing = false;
+  bool get _isReturningFromPairing => _ui.isReturningFromPairing.peek;
+  set _isReturningFromPairing(bool value) =>
+      _ui.setRx(_ui.isReturningFromPairing, value);
   int _postPairingFrames = 0;
   Timer? _pairingSplashTimer;
 
   void _onHandheldModeChanged() {
     if (!mounted) return;
-    setState(() {
+    _batchUi(() {
+      _ui.flatConsole.value = vrHandheldConsoleMode.value;
       if (vrHandheldConsoleMode.value) {
         _hudHidden = true;
       }
@@ -1082,13 +1131,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       panel.root.visible = !_hasWorldModal && !_libraryHiddenByUser;
       _library = panel;
       _scene.add(panel.root);
-      setState(
+      _batchUi(
         () => _statusMessage =
             'Explora las salas · Izquierdo: caminar · Derecho: mirar · A: elegir',
       );
     } catch (error) {
       if (mounted && generation == _libraryGeneration) {
-        setState(() {
+        _batchUi(() {
           _hudHidden = false;
           _statusMessage = 'Biblioteca no disponible · $error';
         });
@@ -1120,7 +1169,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
               ? 'Gran Crucero Central (4 Alas)'
               : 'Plaza de experiencias',
         );
-        setState(() {
+        _batchUi(() {
           _hudHidden = true;
           _statusMessage = 'Entrando al centro distribuido de la plaza';
         });
@@ -1145,7 +1194,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           width: 4.2,
         );
         if (placement == null) {
-          setState(
+          _batchUi(
             () => _statusMessage =
                 'No cabe la biblioteca aquí · Busca un espacio más amplio',
           );
@@ -1159,7 +1208,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         );
         if (archHit != null) {
           if (archHit.distance < 1.55) {
-            setState(
+            _batchUi(
               () => _statusMessage =
                   'Estructura cercana · Usa el Menú Sutil Flotante (L) o aléjate',
             );
@@ -1175,7 +1224,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             distance: safeDist,
           ),
         );
-        setState(
+        _batchUi(
           () => _statusMessage =
               'Biblioteca colocada aquí · No seguirá tu cabeza',
         );
@@ -1212,7 +1261,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _libraryHiddenByUser = true;
       _library?.root.visible = false;
       HapticFeedback.selectionClick();
-      setState(() {
+      _batchUi(() {
         _statusMessage = VrHomeTranslationConstants.mainMenuHiddenStatus;
       });
       return;
@@ -1242,7 +1291,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _library?.root.visible = !_hasWorldModal;
     _locomotion.suspendSmoothLocomotion();
     HapticFeedback.selectionClick();
-    setState(() {
+    _batchUi(() {
       _hudHidden = true;
       _statusMessage = VrHomeTranslationConstants.mainMenuSummonedStatus;
     });
@@ -1348,7 +1397,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           controlsHidden: _hudHidden,
           hasWorldModal: _hasWorldModal,
         )) {
-      setState(() => _hudHidden = false);
+      _batchUi(() => _hudHidden = false);
     }
   }
 
@@ -1392,7 +1441,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       case _HomeBackAction.cancelTravel:
         _cancelJumpSafely();
         HapticFeedback.selectionClick();
-        setState(
+        _batchUi(
           () => _statusMessage =
               'Recorrido detenido · Suelta el stick para volver a caminar',
         );
@@ -1402,7 +1451,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _libraryHiddenByUser = true;
         _library?.root.visible = false;
         HapticFeedback.selectionClick();
-        setState(
+        _batchUi(
           () =>
               _statusMessage = VrHomeTranslationConstants.mainMenuHiddenStatus,
         );
@@ -1446,7 +1495,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     );
     HapticFeedback.mediumImpact();
     _bindings.onSound?.call(VrHomeSound.click);
-    setState(() {
+    _batchUi(() {
       _statusMessage =
           'Sentado en ${seat.label} · Mira alrededor o pulsa B para levantarte';
     });
@@ -1466,7 +1515,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _rememberWalkablePosition();
     HapticFeedback.selectionClick();
     if (announce && mounted) {
-      setState(() {
+      _batchUi(() {
         _statusMessage = 'De pie · Explora el Pabellón';
       });
     }
@@ -1678,7 +1727,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
               );
             }
           }
-          setState(() {
+          _batchUi(() {
             _statusMessage = '$badge ${bubble.authorName}: «${bubble.text}»';
           });
         }),
@@ -1689,7 +1738,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _subscriptions.add(
         statuses.listen((status) {
           if (mounted && !_isDemoActive) {
-            setState(() => _statusMessage = status);
+            _batchUi(() => _statusMessage = status);
           }
         }),
       );
@@ -1717,7 +1766,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           _bindings.onSound?.call(
             connected ? VrHomeSound.connected : VrHomeSound.disconnected,
           );
-          setState(() {
+          _batchUi(() {
             _isRemoteConnected = connected;
             if (connected) {
               // Remembered controllers can reconnect without reopening the QR
@@ -1756,7 +1805,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         }
         if (!_isRemoteConnected && _remoteController.isConnected) {
           _arbiter.setDwellSuppressed(VrInputSource.remotePhone, true);
-          setState(() {
+          _batchUi(() {
             _isRemoteConnected = true;
             _hudHidden = true;
           });
@@ -1786,7 +1835,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             state.laserX.abs() > 0.04 || state.laserY.abs() > 0.04;
         final laserMode = VrHomeRemotePointer.isPointing(state);
         if (_remoteLaserMode != laserMode) {
-          setState(() {
+          _batchUi(() {
             _remoteLaserMode = laserMode;
             _remoteLaserHitsTarget = false;
             _modalLaserTriggerQueued = false;
@@ -1941,7 +1990,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           })
           .catchError((Object error) {
             if (mounted && generation == _hostGeneration) {
-              setState(() => _statusMessage = 'Mando no disponible: $error');
+              _batchUi(() => _statusMessage = 'Mando no disponible: $error');
             }
           }),
     );
@@ -1954,7 +2003,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _bindings.onPair == null) {
       return;
     }
-    setState(() => _isDemoActive = true);
+    _batchUi(() => _isDemoActive = true);
     var paired = false;
     try {
       _suspendHomeProducers();
@@ -1977,13 +2026,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (mounted) {
         _pairingSplashTimer?.cancel();
         _postPairingFrames = 0;
-        setState(() {
+        _batchUi(() {
           _isDemoActive = false;
           _isReturningFromPairing = true;
         });
         _pairingSplashTimer = Timer(const Duration(milliseconds: 700), () {
           if (mounted && _isReturningFromPairing) {
-            setState(() => _isReturningFromPairing = false);
+            _batchUi(() => _isReturningFromPairing = false);
           }
         });
         _resumeHomeProducers();
@@ -2075,7 +2124,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _bindings.onCatalog == null) {
       return;
     }
-    setState(() => _isDemoActive = true);
+    _batchUi(() => _isDemoActive = true);
     VrHomeCatalogExit? result;
     Object? openError;
     try {
@@ -2089,7 +2138,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       debugPrint('Could not open Home catalog: $error\n$stackTrace');
     } finally {
       if (mounted) {
-        setState(() {
+        _batchUi(() {
           _isDemoActive = false;
           if (openError != null) _hudHidden = false;
           _statusMessage = openError == null
@@ -2213,12 +2262,15 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _roomPresentation = controller.presentation;
       _roomPage = 0;
     }
-    _statusMessage = room == null
+    final nextRoomStatus = room == null
         ? 'Explora las salas · A: elegir'
         : '${room.title} · ${controller.busy ? "Cargando…" : "B: cerrar"}';
+    _batchUi(() {
+      _statusMessage = nextRoomStatus;
+      _syncWorldModalUi(immediate: !_suppressRoomRebuild);
+    }, immediate: !_suppressRoomRebuild);
     if (mounted && !_suppressRoomRebuild) {
       _syncControllerActions();
-      setState(() {});
     }
     if (!mounted || room == null || pose == null) return;
     unawaited(
@@ -2256,16 +2308,17 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             // The pose captured at opening stays unchanged while catalog pages load.
             panel.addTo(_scene);
             _roomPanel = panel;
-            setState(
-              () => _statusMessage =
-                  '${room.title} · Mirada, A o láser · B: cerrar',
-            );
+            _batchUi(() {
+              _syncWorldModalUi();
+              _statusMessage =
+                  '${room.title} · Mirada, A o láser · B: cerrar';
+            });
           })
           .catchError((Object error, StackTrace stack) {
             if (!mounted || generation != _roomPanelGeneration) return;
             debugPrint('Could not create spatial room panel: $error\n$stack');
             // B still closes a panel whose GPU allocation failed.
-            setState(
+            _batchUi(
               () => _statusMessage = 'No se pudo dibujar la sala · B: cerrar',
             );
           }),
@@ -2336,7 +2389,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (_libraryDrag.active) {
       _locomotion.suspendSmoothLocomotion();
       _bindings.onSound?.call(VrHomeSound.hover);
-      setState(() => _statusMessage =
+      _batchUi(() => _statusMessage =
           'Stick derecho para mover · izquierdo para acercar o alejar · A para colocar');
     }
     return true;
@@ -2345,7 +2398,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   void _placeLibrary() {
     _libraryDrag.release();
     _bindings.onSound?.call(VrHomeSound.click);
-    setState(() => _statusMessage = 'Pantalla gigante colocada en tu espacio 3D');
+    _batchUi(() => _statusMessage = 'Pantalla gigante colocada en tu espacio 3D');
   }
 
   void _handleRemoteTrigger({VrInputSource? controller}) {
@@ -2614,7 +2667,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         cancelNpc: false,
       );
     }
-    setState(() => _statusMessage = '✨ ${g.speechResponse}');
+    _batchUi(() => _statusMessage = '✨ ${g.speechResponse}');
     switch (g.actionType) {
       case VrHomeActionType.jumpToWing:
         if (g.targetWingId != null) {
@@ -2631,7 +2684,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         break;
       case VrHomeActionType.changeLook:
         if (g.targetLook != null) {
-          setState(() {
+          _batchUi(() {
             _currentLook = g.targetLook == VrLook.standard
                 ? VirtualHomeWorldBuilder.naturalLook
                 : g.targetLook!;
@@ -2660,7 +2713,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             bakedArchitecture: g.targetPreset!.tier == VrQualityTier.low,
             qualityTier: g.targetPreset!.tier,
           );
-          setState(() => _qualityPreset = g.targetPreset!);
+          _batchUi(() => _qualityPreset = g.targetPreset!);
         }
         break;
       case VrHomeActionType.recenter:
@@ -2671,7 +2724,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         break;
       case VrHomeActionType.moveInSpace:
         if (_hasWorldModal) {
-          setState(() {
+          _batchUi(() {
             _statusMessage = 'Cierra el panel antes de caminar por voz';
           });
           break;
@@ -2702,7 +2755,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _locomotion.suspendSmoothLocomotion();
     _rig.recenter();
     HapticFeedback.mediumImpact();
-    setState(() => _statusMessage = 'Vista recentrada al frente');
+    _batchUi(() => _statusMessage = 'Vista recentrada al frente');
   }
 
   static const Map<String, List<String>> _waypointWingAliases = {
@@ -2719,7 +2772,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   void _jumpToWaypointId(String id) {
     if (_hasWorldModal) {
-      setState(() {
+      _batchUi(() {
         _statusMessage = 'Elige una opción del panel antes de moverte';
       });
       return;
@@ -2757,7 +2810,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       ),
       targetName: wp.name,
     );
-    setState(() {
+    _batchUi(() {
       _statusMessage = 'Saltando a ${wp.name}...';
     });
   }
@@ -2806,7 +2859,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
     if (!found) {
       if (mounted) {
-        setState(
+        _batchUi(
           () => _statusMessage =
               'No hay piso libre junto a ${request.label} en este momento',
         );
@@ -2822,7 +2875,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     );
     _bindings.onSound?.call(VrHomeSound.open);
     if (mounted) {
-      setState(() => _statusMessage = 'Yendo hacia ${request.label}…');
+      _batchUi(() => _statusMessage = 'Yendo hacia ${request.label}…');
     }
   }
 
@@ -2874,7 +2927,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       reactionComment: '¡Hola ${user.displayName}! Qué gusto verte por aquí.',
     );
     if (mounted) {
-      setState(() {
+      _batchUi(() {
         _statusMessage = '👋 Saludaste a ${user.displayName} (${user.zoneName})';
       });
     }
@@ -2942,7 +2995,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   void _goToSpecificPoint(VrHomeGuidance g) {
     if (_hasWorldModal) {
-      setState(() {
+      _batchUi(() {
         _statusMessage = 'Elige una opción del panel antes de moverte';
       });
       return;
@@ -2972,11 +3025,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         targetName: resolved.targetName!,
       );
     }
-    setState(() => _statusMessage = resolved.statusMessage);
+    _batchUi(() => _statusMessage = resolved.statusMessage);
   }
 
   @override
   void dispose() {
+    _disposing = true;
     _homeLightTimer?.cancel();
     _pairingSplashTimer?.cancel();
     vrHandheldConsoleMode.removeListener(_onHandheldModeChanged);
@@ -3016,6 +3070,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _subscriptions.clear();
     _worldBuilder.dispose();
     _arbiter.dispose();
+    Sint.delete<VirtualHomeSceneController>(tag: _controllerTag, force: true);
     super.dispose();
   }
 
@@ -3029,6 +3084,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         !(ModalRoute.of(context)?.isCurrent ?? true)) {
       return;
     }
+    _ui.syncPointerInput(
+      isPointerActive: _gamepadMotion.pointerActive,
+      isGazeSuppressed: _arbiter.isGazeSuppressed,
+    );
     if (_isReturningFromPairing) {
       _postPairingFrames++;
       if (_postPairingFrames >= 4) {
@@ -3036,7 +3095,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _pairingSplashTimer = null;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _isReturningFromPairing) {
-            setState(() => _isReturningFromPairing = false);
+            _isReturningFromPairing = false;
           }
         });
       }
@@ -3050,10 +3109,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       dt,
       _rig.eyeCenter,
     );
+    _ui.setRx(_ui.isJumping, _locomotion.isJumping);
     _rig.eyeCenter = newPos;
     if (isFinished && arrivedName != null) {
       _locomotion.snapBaseEyeY(_rig.eyeCenter.y);
-      setState(() {
+      _batchUi(() {
         _currentZoneName = arrivedName;
         _statusMessage = 'Llegaste a $_currentZoneName';
       });
@@ -3121,7 +3181,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             );
             final room = _walkSpace.roomAt(_rig.eyeCenter.x, _rig.eyeCenter.z);
             if (room != null && room.title != _currentZoneName) {
-              setState(() {
+              _batchUi(() {
                 _currentZoneName = room.title;
                 _statusMessage =
                     '${room.title} · Apunta a una exhibición y pulsa A';
@@ -3244,7 +3304,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             final isDirectSpace = _expandedEcosystemRooms.any(
               (candidate) => candidate.id == room.id,
             );
-            setState(() {
+            _batchUi(() {
               _currentZoneName = room.title;
               _statusMessage = isDirectSpace
                   ? '${room.title} · Pulsa A para entrar directo a la experiencia'
@@ -3279,7 +3339,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         final hint =
             '${focusedNpcNow.displayName} · X: ${_npcVoiceAction(focusedNpcNow.id).caption} · Y: Otra idea';
         if (_statusMessage != hint) {
-          setState(() => _statusMessage = hint);
+          _batchUi(() => _statusMessage = hint);
         }
       }
     }
@@ -3468,7 +3528,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _checkLaserIntersection(laserOrigin, laserDir);
       } else {
         if (_remoteLaserHitsTarget) {
-          setState(() => _remoteLaserHitsTarget = false);
+          _batchUi(() => _remoteLaserHitsTarget = false);
         }
         _modalLaserTarget = null;
         _laserPointer.setHit(point: null, eye: _rig.eyeCenter);
@@ -3491,7 +3551,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _modalLaserTarget = hit?.node;
       final target = _modalLaserTarget;
       if (_remoteLaserHitsTarget != (target != null)) {
-        setState(() => _remoteLaserHitsTarget = target != null);
+        _batchUi(() => _remoteLaserHitsTarget = target != null);
       }
       if (target != null) {
         _handleWorldModalHover(target);
@@ -3517,7 +3577,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           ? hit.node
           : null;
       if (_remoteLaserHitsTarget != (interactiveNode != null)) {
-        setState(() => _remoteLaserHitsTarget = interactiveNode != null);
+        _batchUi(() => _remoteLaserHitsTarget = interactiveNode != null);
       }
       _hoveredAction = interactiveNode == null
           ? null
@@ -3536,7 +3596,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         if (exhibit != null) {
           final message = '${exhibit.title} · A: abrir experiencia';
           if (_statusMessage != message) {
-            setState(() => _statusMessage = message);
+            _batchUi(() => _statusMessage = message);
           }
         }
       }
@@ -3581,7 +3641,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (closestPedestal != null) {
       if (_hoveredPedestal != closestPedestal) {
         _bindings.onSound?.call(VrHomeSound.hover);
-        setState(() {
+        _batchUi(() {
           _hoveredPedestal = closestPedestal;
           _hoveredWaypoint = null;
           _statusMessage =
@@ -3610,7 +3670,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
     if (closestWp != null) {
       if (_hoveredWaypoint != closestWp) {
-        setState(() {
+        _batchUi(() {
           _hoveredWaypoint = closestWp;
           _hoveredPedestal = null;
           _statusMessage =
@@ -3619,7 +3679,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         HapticFeedback.selectionClick();
       }
     } else if (_hoveredWaypoint != null || _hoveredPedestal != null) {
-      setState(() {
+      _batchUi(() {
         _hoveredWaypoint = null;
         _hoveredPedestal = null;
       });
@@ -3629,7 +3689,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   // ─── Look & Resolution Switchers ───────────────────────────────────
 
   void _cycleVisualLook() {
-    setState(() {
+    _batchUi(() {
       if (_currentLook == VrLook.cyberpunk) {
         _currentLook = VrLook.stellar;
         _lookName = '🌌 Nebulosa Estelar';
@@ -3649,7 +3709,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   }
 
   void _toggleResolution() {
-    setState(() {
+    _batchUi(() {
       if (_qualityPreset.tier == VrQualityTier.ultra) {
         _qualityPreset = VrQualityPreset.medium;
         _statusMessage = 'Nivel: MEDIUM 1.0x · Resolución nativa';
@@ -3691,7 +3751,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _handleWorldModalHover(node);
       final label = _worldModalFocusedLabel;
       if (label != null && _statusMessage != label) {
-        setState(() => _statusMessage = label);
+        _batchUi(() => _statusMessage = label);
       }
       return;
     }
@@ -3729,7 +3789,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (isLibraryMoveHandle) {
       const moveHint = 'Mantén Pinch o pulsa A para mover la pantalla';
       if (_statusMessage != moveHint) {
-        setState(() => _statusMessage = moveHint);
+        _batchUi(() => _statusMessage = moveHint);
       }
       return;
     }
@@ -3747,20 +3807,20 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       }
       if (exhibit != null) {
         final message = '${exhibit.title} · A: abrir experiencia';
-        if (_statusMessage != message) setState(() => _statusMessage = message);
+        if (_statusMessage != message) _batchUi(() => _statusMessage = message);
       } else if (waypoint != null) {
         final message = 'Saltar a: ${waypoint.name} · A: ir allí';
-        if (_statusMessage != message) setState(() => _statusMessage = message);
+        if (_statusMessage != message) _batchUi(() => _statusMessage = message);
       } else if (pedestal != null) {
         final message = '${pedestal.title} · A: abrir experiencia';
-        if (_statusMessage != message) setState(() => _statusMessage = message);
+        if (_statusMessage != message) _batchUi(() => _statusMessage = message);
       }
       return;
     }
 
     if (node == null) {
       if (_hoveredPedestal != null || _hoveredWaypoint != null) {
-        setState(() {
+        _batchUi(() {
           _hoveredPedestal = null;
           _hoveredWaypoint = null;
           _statusMessage = !_hasAssistant
@@ -3774,7 +3834,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     for (final wp in _worldBuilder.waypoints) {
       if (node.name.contains(wp.id)) {
         if (_hoveredWaypoint != wp) {
-          setState(() {
+          _batchUi(() {
             _hoveredWaypoint = wp;
             _hoveredPedestal = null;
             _statusMessage =
@@ -3789,7 +3849,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     for (final p in _worldBuilder.pedestals) {
       if (node.name.contains(p.demoId)) {
         if (_hoveredPedestal != p) {
-          setState(() {
+          _batchUi(() {
             _hoveredPedestal = p;
             _hoveredWaypoint = null;
             _statusMessage =
@@ -3805,7 +3865,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   void _announceRoom(VrHomeEcosystemRoom room) {
     final message = '${room.title} · A: explorar en VR';
-    if (_statusMessage != message) setState(() => _statusMessage = message);
+    if (_statusMessage != message) _batchUi(() => _statusMessage = message);
   }
 
   void _onSelect(Node node) {
@@ -3832,7 +3892,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
     if (_library != null) {
       if (_library!.isMoveHandle(node)) {
-        setState(() {
+        _batchUi(() {
           _statusMessage =
               'Mantén Pinch o pulsa A sobre la barra para mover la pantalla 3D';
         });
@@ -3893,7 +3953,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       width: 1.56,
     );
     if (placement == null && mounted) {
-      setState(
+      _batchUi(
         () => _statusMessage =
             'Acércate al centro de la sala para abrir la ficha',
       );
@@ -3905,7 +3965,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (!mounted || _isEnteringDemo || _isDemoActive) return;
     if (_locomotion.isJumping) {
       _demoAfterJump = data;
-      setState(() => _statusMessage = 'Abriendo ${data.title} al llegar');
+      _batchUi(() => _statusMessage = 'Abriendo ${data.title} al llegar');
       return;
     }
     unawaited(_enterDemo(data));
@@ -3918,7 +3978,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _remoteLaserHitsTarget = false;
     _modalLaserTriggerQueued = false;
     _modalLaserTarget = null;
-    setState(() {
+    _batchUi(() {
       _isDemoActive = true;
       _statusMessage = 'Abriendo ${data.title}…';
     });
@@ -3948,7 +4008,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _isEnteringDemo = false;
       if (mounted) {
         _portalRearm.block(data.demoId, _rig.forward);
-        setState(() {
+        _batchUi(() {
           _isDemoActive = false;
           // A failed local package validation must not disappear into a hidden
           // headset HUD. Expose the existing recovery controls and message.
@@ -4067,7 +4127,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         prop.triggerSecondaryAction();
         HapticFeedback.mediumImpact();
         _bindings.onSound?.call(VrHomeSound.open);
-        setState(() {
+        _batchUi(() {
           _statusMessage =
               '✨ Doble Pinch · ${prop.displayName} brilla y gira en tu plaza';
         });
@@ -4093,7 +4153,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           _lastNpcPlayfulReactionAt = DateTime.now();
           HapticFeedback.mediumImpact();
           _bindings.onSound?.call(VrHomeSound.hover);
-          setState(() {
+          _batchUi(() {
             _statusMessage = '😂 ${npcHit.visitor.displayName}: «$line»';
           });
         }
@@ -4132,7 +4192,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           HapticFeedback.selectionClick();
           _bindings.onSound?.call(VrHomeSound.hover);
           final icon = isEars ? '👂' : '👋';
-          setState(() {
+          _batchUi(() {
             _statusMessage = '$icon ${npcHit.visitor.displayName}: «$line»';
           });
         }
@@ -4189,7 +4249,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         HapticFeedback.selectionClick();
         _bindings.onSound?.call(VrHomeSound.hover);
         final icon = isEars ? '👂' : '👋';
-        setState(() {
+        _batchUi(() {
           _statusMessage = '$icon ${hit.visitor.displayName}: «$line»';
         });
       }
@@ -4211,7 +4271,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         prop.release(floorY: floorY);
         vrActiveGrabbedObjectLabel.value = null;
         _bindings.onSound?.call(VrHomeSound.click);
-        setState(() {
+        _batchUi(() {
           _statusMessage = prop.floating
               ? '${prop.displayName} flotando en tu nueva posición ✨'
               : '${prop.displayName} colocada en tu plaza';
@@ -4226,7 +4286,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       vrActiveGrabbedObjectLabel.value = prop.displayName;
       final movingMsg = '✋ Moviendo ${prop.displayName} en 3D…';
       if (_statusMessage != movingMsg) {
-        setState(() => _statusMessage = movingMsg);
+        _batchUi(() => _statusMessage = movingMsg);
       }
       return;
     }
@@ -4237,7 +4297,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (update.phase == VrPinchGrabPhase.end) {
         _pulledEarNpcId = null;
         vrActiveGrabbedObjectLabel.value = null;
-        setState(() {
+        _batchUi(() {
           _statusMessage = '😅 ¡Orejas a salvo por ahora!';
         });
         return;
@@ -4261,7 +4321,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         if (line != null) {
           final msg = '👂 $name: «$line»';
           if (_statusMessage != msg) {
-            setState(() => _statusMessage = msg);
+            _batchUi(() => _statusMessage = msg);
           }
         }
       }
@@ -4276,7 +4336,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       vrActiveGrabbedObjectLabel.value = null;
       final wasSnapped = _libraryWasWallSnapped;
       _libraryWasWallSnapped = false;
-      setState(() {
+      _batchUi(() {
         _statusMessage = wasSnapped
             ? '🧲 Pantalla gigante anclada a tu pared real'
             : 'Pantalla gigante colocada en tu espacio 3D';
@@ -4300,7 +4360,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         ? '🧲 Anclando pantalla gigante a tu pared real…'
         : '✋ Moviendo pantalla gigante 3D…';
     if (_statusMessage != movingMsg) {
-      setState(() => _statusMessage = movingMsg);
+      _batchUi(() => _statusMessage = movingMsg);
     }
   }
 
@@ -4409,7 +4469,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
     final label = _worldModalFocusedLabel;
     if (mounted && label != null) {
-      setState(() => _statusMessage = label);
+      _batchUi(() => _statusMessage = label);
     }
     HapticFeedback.selectionClick();
   }
@@ -4425,7 +4485,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         if (!mounted) return;
         final label = library.focusedLabel;
         if (label != null) {
-          setState(() => _statusMessage = '$label · Pulsa A para seleccionar');
+          _batchUi(() => _statusMessage = '$label · Pulsa A para seleccionar');
         }
       }),
     );
@@ -4477,12 +4537,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _modalNavigationLatched = false;
     _modalLaserTriggerQueued = false;
     _modalLaserTarget = null;
-    setState(() {
+    _batchUi(() {
       _optionsOpen = true;
       _hudHidden = true;
       _hoveredPedestal = null;
       _hoveredWaypoint = null;
       _statusMessage = VrHomeTranslationConstants.optionsOpenedStatus;
+      _syncWorldModalUi();
     });
     _syncControllerActions();
     HapticFeedback.selectionClick();
@@ -4517,7 +4578,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       panel.addTo(_scene);
       _modalLaserTarget = null;
       _modalLaserTriggerQueued = false;
-      setState(() {});
+      _syncWorldModalUi();
     } catch (error, stackTrace) {
       if (!mounted || generation != _optionsGeneration) return;
       debugPrint('Could not create Home options panel: $error\n$stackTrace');
@@ -4589,13 +4650,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (announce) {
         _statusMessage = VrHomeTranslationConstants.optionsClosedStatus;
       }
+      _syncWorldModalUi(immediate: rebuild);
     }
 
-    if (rebuild) {
-      setState(dismiss);
-    } else {
-      dismiss();
-    }
+    _batchUi(dismiss, immediate: rebuild);
     _syncControllerActions();
     if (haptic) HapticFeedback.selectionClick();
   }
@@ -4662,7 +4720,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   void _showItzliPanel() {
     if (!_hasAssistant || !mounted || _hasWorldModal) return;
     if (_isEnteringDemo || _isDemoActive || _locomotion.isJumping) {
-      setState(() {
+      _batchUi(() {
         _statusMessage = _isEnteringDemo || _isDemoActive
             ? 'Regresa al Home para abrir ${_bindings.assistantTitle}'
             : 'Espera a terminar el salto para abrir ${_bindings.assistantTitle}';
@@ -4688,12 +4746,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _modalNavigationLatched = false;
     _modalLaserTriggerQueued = false;
     _modalLaserTarget = null;
-    setState(() {
+    _batchUi(() {
       _itzliOpen = true;
       _hudHidden = true;
       _hoveredPedestal = null;
       _hoveredWaypoint = null;
       _statusMessage = 'Preparando ${_bindings.assistantTitle}…';
+      _syncWorldModalUi();
     });
     _syncControllerActions();
     HapticFeedback.selectionClick();
@@ -4761,7 +4820,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       panel.addTo(_scene);
       _modalLaserTarget = null;
       _modalLaserTriggerQueued = false;
-      setState(() {
+      _batchUi(() {
+        _syncWorldModalUi();
         _statusMessage = snapshot.$3
             ? 'Escuchando · Selecciona Terminar voz para enviar'
             : snapshot.$2
@@ -4772,7 +4832,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (!mounted || generation != _itzliGeneration) return;
       debugPrint('Could not create Home assistant panel: $error\n$stackTrace');
       _assistantPanelSnapshot = null;
-      setState(() {
+      _batchUi(() {
         _statusMessage = 'No se pudo actualizar el asistente · B para cerrar';
       });
     } finally {
@@ -4793,7 +4853,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _assistantError = null;
     try {
       if (action == 'vision') {
-        setState(() => _assistantCapturing = true);
+        _batchUi(() => _assistantCapturing = true);
         _itzliPanel?.rootNode.visible = false;
         _syncRemotePointerFeedback();
         // The host performs its own capture after this clean immersive frame.
@@ -4809,7 +4869,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     } finally {
       if (mounted && session == _assistantSession && _itzliOpen) {
         if (action == 'vision') {
-          setState(() => _assistantCapturing = false);
+          _batchUi(() => _assistantCapturing = false);
           _itzliPanel?.rootNode.visible = true;
           _syncRemotePointerFeedback();
         }
@@ -4857,13 +4917,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _hoveredPedestal = null;
       _hoveredWaypoint = null;
       if (announce) _statusMessage = 'Asistente cerrado · Continúa explorando';
+      _syncWorldModalUi(immediate: rebuild);
     }
 
-    if (rebuild) {
-      setState(dismiss);
-    } else {
-      dismiss();
-    }
+    _batchUi(dismiss, immediate: rebuild);
     _syncControllerActions();
     if (haptic) HapticFeedback.selectionClick();
     if (callback != null && context != null) {
@@ -4968,7 +5025,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _worldBuilder.setVisitorTalking(npc.id);
     _bindings.onSound?.call(VrHomeSound.hover);
     HapticFeedback.selectionClick();
-    setState(() {
+    _batchUi(() {
       _statusMessage = action == 'tts'
           ? '🔊 ${npc.displayName} · Voz (TTS) · X para callar'
           : action == 'listen'
@@ -5066,7 +5123,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       panel.addTo(_scene);
       _modalLaserTarget = null;
       _modalLaserTriggerQueued = false;
-      setState(() {
+      _batchUi(() {
+        _syncWorldModalUi();
         _statusMessage = listening
             ? '${npc.displayName} te escucha · Pulsa Terminar voz para enviar'
             : busy
@@ -5140,13 +5198,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (announce && npc != null) {
         _statusMessage = 'Hasta pronto, ${npc.displayName} · Continúa explorando';
       }
+      _syncWorldModalUi(immediate: rebuild);
     }
 
-    if (rebuild) {
-      setState(dismiss);
-    } else {
-      dismiss();
-    }
+    _batchUi(dismiss, immediate: rebuild);
     _syncControllerActions();
     if (haptic) HapticFeedback.selectionClick();
     if (callback != null && npc != null && spatialCtx != null) {
@@ -5160,305 +5215,359 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   @override
   Widget build(BuildContext context) {
-    // In the headset, speech and the current actions already live on the NPC
-    // and its world panel. The console keeps its touch shortcuts and captions.
-    final flatConsole = vrHandheldConsoleMode.value;
-    final content = PopScope(
-      canPop: !_hasWorldModal,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _hasWorldModal) _dismissWorldModal();
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTapUp: (details) => _selectScreenPoint(details.localPosition),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // 1. Stereoscopic 3D Spatial Scene with Head-Tracking and Dual Holographic Hands
-              if (_homeSurfaceActive)
-                StereoSceneView(
-                  scene: _scene,
-                  rig: _rig,
-                  arbiter: _arbiter,
-                  onWorldPanelVisibilityChanged: _onWorldPanelVisibilityChanged,
-                  look: _currentLook,
-                  quality: _qualityPreset,
-                  enableHandTracking: false,
-                  enableTempleTap: true,
-                  templeDoubleTapToRecenter: false,
-                  touchFallback: true,
-                  locomotionEnabled: false,
-                  lookInputEnabled: false,
-                  gazeEnabled:
-                      _hudHidden &&
-                      !shouldLaserOwnHomeHover(
-                        isRemoteConnected: _isRemoteConnected,
-                        remoteLaserMode: _remoteLaserMode,
-                        remoteLaserHitsTarget: _remoteLaserHitsTarget,
-                      ),
-                  showReticle:
-                      _hudHidden &&
-                      !_assistantCapturing &&
-                      (_gamepadMotion.pointerActive ||
-                          (!_isRemoteConnected && !_arbiter.isGazeSuppressed)),
-                  onQualityChanged: (preset) {
-                    // The scene is the single owner of adaptive quality. Its
-                    // initial callback may run during build.
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && _qualityPreset != preset) {
-                        final enableShadows =
-                            preset.tier == VrQualityTier.high ||
-                            preset.tier == VrQualityTier.ultra;
-                        _worldBuilder.setShadowsEnabled(
-                          enableShadows,
-                          shadowMapResolution: preset.shadowMapResolution,
-                          bakedArchitecture: preset.tier == VrQualityTier.low,
-                          qualityTier: preset.tier,
-                        );
-                        setState(() => _qualityPreset = preset);
-                      }
-                    });
-                  },
-                  // When a joystick is connected, timed gaze auto-click is disabled
-                  // so users can freely read cards and signs without accidentally
-                  // launching experiences; pressing A selects the hovered target.
-                  gazeDwellSeconds: VrHomeConstants.defaultGazeDwellSeconds,
-                  gazeFilter: _gazeFilter,
-                  onGazeHoverChanged: _onHover,
-                  onGazeSelect:
-                      (_isRemoteConnected || _arbiter.isGazeSuppressed)
-                      ? null
-                      : _onSelect,
-                  enablePinchObjectGrab: true,
-                  pinchGrabFilter: (node) =>
-                      (!_libraryDrag.active &&
-                          _library?.isMoveHandle(node) == true) ||
-                      (_worldBuilder.interactiveProps?.ownsNode(node) ??
-                          false) ||
-                      identical(node, _npcEarGrabAnchor),
-                  customPinchGrabPicker: _pickCustomPinchGrabTarget,
-                  resolvePinchGrabTarget: (node) {
-                    if (_library != null && _library!.isMoveHandle(node)) {
-                      return _library!.root;
+    final scaffold = Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTapUp: (details) => _selectScreenPoint(details.localPosition),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. Stereoscopic 3D Spatial Scene with Head-Tracking and Dual Holographic Hands.
+            // Isolated in its own Obx so status/zone/hover/overlay updates never rebuild the GPU view.
+            Obx(() {
+              final homeSurfaceActive = _routeVisible && !_ui.isDemoActive.value;
+              if (!homeSurfaceActive) return const SizedBox.shrink();
+              final currentLook = _ui.currentLook.value;
+              final qualityPreset = _ui.qualityPreset.value;
+              final hudHidden = _ui.hudHidden.value;
+              final isRemoteConnected = _ui.isRemoteConnected.value;
+              final remoteLaserMode = _ui.remoteLaserMode.value;
+              final remoteLaserHitsTarget = _ui.remoteLaserHitsTarget.value;
+              final assistantCapturing = _ui.assistantCapturing.value;
+              final pointerActive = _ui.pointerActive.value;
+              final gazeSuppressed = _ui.gazeSuppressed.value;
+              return StereoSceneView(
+                scene: _scene,
+                rig: _rig,
+                arbiter: _arbiter,
+                onWorldPanelVisibilityChanged: _onWorldPanelVisibilityChanged,
+                look: currentLook,
+                quality: qualityPreset,
+                enableHandTracking: false,
+                enableTempleTap: true,
+                templeDoubleTapToRecenter: false,
+                touchFallback: true,
+                locomotionEnabled: false,
+                lookInputEnabled: false,
+                gazeEnabled:
+                    hudHidden &&
+                    !shouldLaserOwnHomeHover(
+                      isRemoteConnected: isRemoteConnected,
+                      remoteLaserMode: remoteLaserMode,
+                      remoteLaserHitsTarget: remoteLaserHitsTarget,
+                    ),
+                showReticle:
+                    hudHidden &&
+                    !assistantCapturing &&
+                    (pointerActive || (!isRemoteConnected && !gazeSuppressed)),
+                onQualityChanged: (preset) {
+                  // The scene is the single owner of adaptive quality. Its
+                  // initial callback may run during build.
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _qualityPreset != preset) {
+                      final enableShadows =
+                          preset.tier == VrQualityTier.high ||
+                          preset.tier == VrQualityTier.ultra;
+                      _worldBuilder.setShadowsEnabled(
+                        enableShadows,
+                        shadowMapResolution: preset.shadowMapResolution,
+                        bakedArchitecture: preset.tier == VrQualityTier.low,
+                        qualityTier: preset.tier,
+                      );
+                      _qualityPreset = preset;
                     }
-                    final prop = _worldBuilder.interactiveProps?.itemForNode(
-                      node,
-                    );
-                    if (prop != null) return prop.root;
-                    return node;
-                  },
-                  onPinchGrabUpdate: _handleLibraryPinchGrabUpdate,
-                  onHandPinchEvent: _handleHomeHandPinchEvent,
-                  onTick: _tick,
-                ),
+                  });
+                },
+                // When a joystick is connected, timed gaze auto-click is disabled
+                // so users can freely read cards and signs without accidentally
+                // launching experiences; pressing A selects the hovered target.
+                gazeDwellSeconds: VrHomeConstants.defaultGazeDwellSeconds,
+                gazeFilter: _gazeFilter,
+                onGazeHoverChanged: _onHover,
+                onGazeSelect: (isRemoteConnected || gazeSuppressed)
+                    ? null
+                    : _onSelect,
+                enablePinchObjectGrab: true,
+                pinchGrabFilter: (node) =>
+                    (!_libraryDrag.active &&
+                        _library?.isMoveHandle(node) == true) ||
+                    (_worldBuilder.interactiveProps?.ownsNode(node) ?? false) ||
+                    identical(node, _npcEarGrabAnchor),
+                customPinchGrabPicker: _pickCustomPinchGrabTarget,
+                resolvePinchGrabTarget: (node) {
+                  if (_library != null && _library!.isMoveHandle(node)) {
+                    return _library!.root;
+                  }
+                  final prop = _worldBuilder.interactiveProps?.itemForNode(
+                    node,
+                  );
+                  if (prop != null) return prop.root;
+                  return node;
+                },
+                onPinchGrabUpdate: _handleLibraryPinchGrabUpdate,
+                onHandPinchEvent: _handleHomeHandPinchEvent,
+                onTick: _tick,
+              );
+            }),
 
-              // 1b. Progressive spatial portal immersion aura ("entrándose cada vez más")
-              // as the viewer steps deeper inside an experience pavilion.
-              if (_homeSurfaceActive && !_hasWorldModal && _hudHidden)
-                Positioned.fill(
-                  child: _RoomPortalImmersionOverlay(
+            // 1b. Progressive spatial portal immersion aura ("entrándose cada vez más")
+            // as the viewer steps deeper inside an experience pavilion.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Obx(() {
+                  if (!_routeVisible ||
+                      _ui.isDemoActive.value ||
+                      _ui.hasWorldModal.value ||
+                      !_ui.hudHidden.value) {
+                    return const SizedBox.shrink();
+                  }
+                  return _RoomPortalImmersionOverlay(
                     immersion: _portalImmersion,
-                  ),
-                ),
+                  );
+                }),
+              ),
+            ),
 
-              // 2. Single 2D preparation status, hidden while wearing the visor.
-              if (flatConsole && _homeSurfaceActive &&
-                  _hudHidden &&
-                  _bindings.statusOverlayBuilder != null)
-                _bindings.statusOverlayBuilder!(context),
+            // 2. Single 2D preparation status, hidden while wearing the visor.
+            Obx(() {
+              if (!_ui.flatConsole.value ||
+                  !_routeVisible ||
+                  _ui.isDemoActive.value ||
+                  !_ui.hudHidden.value ||
+                  _bindings.statusOverlayBuilder == null) {
+                return const SizedBox.shrink();
+              }
+              return _bindings.statusOverlayBuilder!(context);
+            }),
 
-              // 2b. Discreet visionOS / Switch-style contextual action pill.
-              if (flatConsole && _homeSurfaceActive && !_hasWorldModal)
-                VrHomeNpcMicrophoneHud(
-                  state: _npcMicrophone,
-                  onFinish: _finishNpcMicrophone,
-                  idleChild: !_hudHidden
-                      ? const SizedBox.shrink()
-                      : IgnorePointer(
-                          child: ValueListenableBuilder<String?>(
-                            valueListenable: _contextualActionPrompt,
-                            builder: (context, prompt, _) {
-                              if (prompt == null || prompt.isEmpty) {
-                                return const SizedBox.shrink();
-                              }
-                              return ValueListenableBuilder<
-                                HomeRoomPortalImmersionSnapshot?
-                              >(
-                                valueListenable: _portalImmersion,
-                                builder: (context, immersion, _) {
-                                  final inPortal =
-                                      immersion != null && immersion.insideRoom;
-                                  final pillAccent = inPortal
-                                      ? immersion.accentColor
-                                      : widget.theme.accent;
-                                  return StereoHudOverlay(
-                                    alignment: Alignment.bottomCenter,
-                                    padding: const EdgeInsets.only(bottom: 14),
-                                    child: Container(
-                                      key: const ValueKey(
-                                        'vr_contextual_action_pill',
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xCC091224),
-                                        borderRadius: BorderRadius.circular(999),
-                                        border: Border.all(
-                                          color: pillAccent.withValues(
-                                            alpha: inPortal
-                                                ? (0.65 +
-                                                      immersion.auraIntensity *
-                                                          0.35)
-                                                : 0.72,
-                                          ),
-                                          width: inPortal ? 1.35 : 1.15,
+            // 2b. Discreet visionOS / Switch-style contextual action pill.
+            Obx(() {
+              if (!_ui.flatConsole.value ||
+                  !_routeVisible ||
+                  _ui.isDemoActive.value ||
+                  _ui.hasWorldModal.value) {
+                return const SizedBox.shrink();
+              }
+              final hudHidden = _ui.hudHidden.value;
+              return VrHomeNpcMicrophoneHud(
+                state: _npcMicrophone,
+                onFinish: _finishNpcMicrophone,
+                idleChild: !hudHidden
+                    ? const SizedBox.shrink()
+                    : IgnorePointer(
+                        child: ValueListenableBuilder<String?>(
+                          valueListenable: _contextualActionPrompt,
+                          builder: (context, prompt, _) {
+                            if (prompt == null || prompt.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            return ValueListenableBuilder<
+                              HomeRoomPortalImmersionSnapshot?
+                            >(
+                              valueListenable: _portalImmersion,
+                              builder: (context, immersion, _) {
+                                final inPortal =
+                                    immersion != null && immersion.insideRoom;
+                                final pillAccent = inPortal
+                                    ? immersion.accentColor
+                                    : widget.theme.accent;
+                                return StereoHudOverlay(
+                                  alignment: Alignment.bottomCenter,
+                                  padding: const EdgeInsets.only(bottom: 14),
+                                  child: Container(
+                                    key: const ValueKey(
+                                      'vr_contextual_action_pill',
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xCC091224),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: pillAccent.withValues(
+                                          alpha: inPortal
+                                              ? (0.65 +
+                                                    immersion.auraIntensity *
+                                                        0.35)
+                                              : 0.72,
                                         ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: inPortal
-                                                ? pillAccent.withValues(
-                                                    alpha:
-                                                        0.22 +
-                                                        immersion
-                                                                .auraIntensity *
-                                                            0.30,
-                                                  )
-                                                : const Color(0x66000000),
-                                            blurRadius: inPortal ? 16 : 12,
-                                          ),
-                                        ],
+                                        width: inPortal ? 1.35 : 1.15,
                                       ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            prompt,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Color(0xFFF8FAFC),
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 0.2,
-                                              decoration: TextDecoration.none,
-                                            ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: inPortal
+                                              ? pillAccent.withValues(
+                                                  alpha:
+                                                      0.22 +
+                                                      immersion.auraIntensity *
+                                                          0.30,
+                                                )
+                                              : const Color(0x66000000),
+                                          blurRadius: inPortal ? 16 : 12,
+                                        ),
+                                      ],
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          prompt,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Color(0xFFF8FAFC),
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.2,
+                                            decoration: TextDecoration.none,
                                           ),
-                                          if (inPortal) ...[
-                                            const SizedBox(height: 4),
-                                            SizedBox(
-                                              width: 120,
-                                              height: 2.5,
-                                              child: ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                                child: LinearProgressIndicator(
-                                                  value: immersion.depth.clamp(
-                                                    0.0,
-                                                    1.0,
-                                                  ),
-                                                  backgroundColor: Colors.white
-                                                      .withValues(alpha: 0.14),
-                                                  valueColor:
-                                                      AlwaysStoppedAnimation<
-                                                        Color
-                                                      >(pillAccent),
+                                        ),
+                                        if (inPortal) ...[
+                                          const SizedBox(height: 4),
+                                          SizedBox(
+                                            width: 120,
+                                            height: 2.5,
+                                            child: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              child: LinearProgressIndicator(
+                                                value: immersion.depth.clamp(
+                                                  0.0,
+                                                  1.0,
                                                 ),
+                                                backgroundColor: Colors.white
+                                                    .withValues(alpha: 0.14),
+                                                valueColor:
+                                                    AlwaysStoppedAnimation<
+                                                      Color
+                                                    >(pillAccent),
                                               ),
                                             ),
-                                          ],
+                                          ),
                                         ],
-                                      ),
+                                      ],
                                     ),
-                                  );
-                                },
-                              );
-                            },
-                          ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
                         ),
-                ),
+                      ),
+              );
+            }),
 
-              if (_homeSurfaceActive &&
-                  !_hudHidden &&
-                  (!_hasWorldModal || !_worldModalReady))
-                VirtualHomeHudCoordinator.buildCenterSweetSpotHud(
-                  theme: widget.theme,
-                  zoneName: _currentZoneName,
-                  statusMessage: [
-                    _statusMessage,
-                    if (_bindings.spatialStatus?.call(context)
-                        case final String status)
-                      status,
-                  ].join(' · '),
-                  isRealHandInCamera: false,
-                  isVoiceListening: false,
-                  isRemoteConnected: _isRemoteConnected,
-                ),
+            // 3. Monoscopic preparation center HUD (zero rebuilds when hudHidden == true).
+            Obx(() {
+              if (!_routeVisible ||
+                  _ui.isDemoActive.value ||
+                  _ui.hudHidden.value ||
+                  (_ui.hasWorldModal.value && _ui.worldModalReady.value)) {
+                return const SizedBox.shrink();
+              }
+              return VirtualHomeHudCoordinator.buildCenterSweetSpotHud(
+                theme: widget.theme,
+                zoneName: _ui.currentZoneName.value,
+                statusMessage: [
+                  _ui.statusMessage.value,
+                  if (_bindings.spatialStatus?.call(context)
+                      case final String status)
+                    status,
+                ].join(' · '),
+                isRealHandInCamera: false,
+                isVoiceListening: false,
+                isRemoteConnected: _ui.isRemoteConnected.value,
+              );
+            }),
 
-              // Monoscopic preparation with only the host-provided capabilities.
-              if (_homeSurfaceActive && !_hasWorldModal && !_hudHidden)
-                VirtualHomeHudCoordinator.buildTopQuickControls(
-                  hidden: _hudHidden,
-                  theme: widget.theme,
-                  onExit: _bindings.onExit == null
-                      ? null
-                      : () => _bindings.onExit!(context),
-                  assistantLabel: _bindings.assistantTitle,
-                  onToggleHidden: () {
-                    _locomotion.suspendSmoothLocomotion();
-                    setState(() => _hudHidden = !_hudHidden);
-                  },
-                  onRecenterTap: _recenterView,
-                  onItzliTap: !_hasAssistant ? null : _showItzliPanel,
-                  onLookTap: _cycleVisualLook,
-                  onResolutionTap: _toggleResolution,
-                  onRemotePairTap: _bindings.onPair == null
-                      ? null
-                      : _showPairing,
-                  onCatalogTap: _bindings.onCatalog == null
-                      ? null
-                      : _showCatalog,
-                  onCastTap: _bindings.onOpenCastSettings == null
-                      ? null
-                      : () => _bindings.onOpenCastSettings!(context),
-                  onSpatialSettingsTap: _bindings.onOpenSpatialSettings == null
-                      ? null
-                      : () => _bindings.onOpenSpatialSettings!(context),
-                  lookName: _lookName,
-                  qualityPreset: _qualityPreset,
-                ),
+            // 4. Monoscopic preparation top controls.
+            Obx(() {
+              if (!_routeVisible ||
+                  _ui.isDemoActive.value ||
+                  _ui.hasWorldModal.value ||
+                  _ui.hudHidden.value) {
+                return const SizedBox.shrink();
+              }
+              return VirtualHomeHudCoordinator.buildTopQuickControls(
+                hidden: false,
+                theme: widget.theme,
+                onExit: _bindings.onExit == null
+                    ? null
+                    : () => _bindings.onExit!(context),
+                assistantLabel: _bindings.assistantTitle,
+                onToggleHidden: () {
+                  _locomotion.suspendSmoothLocomotion();
+                  _hudHidden = !_hudHidden;
+                },
+                onRecenterTap: _recenterView,
+                onItzliTap: !_hasAssistant ? null : _showItzliPanel,
+                onLookTap: _cycleVisualLook,
+                onResolutionTap: _toggleResolution,
+                onRemotePairTap: _bindings.onPair == null
+                    ? null
+                    : _showPairing,
+                onCatalogTap: _bindings.onCatalog == null
+                    ? null
+                    : _showCatalog,
+                onCastTap: _bindings.onOpenCastSettings == null
+                    ? null
+                    : () => _bindings.onOpenCastSettings!(context),
+                onSpatialSettingsTap: _bindings.onOpenSpatialSettings == null
+                    ? null
+                    : () => _bindings.onOpenSpatialSettings!(context),
+                lookName: _ui.lookName.value,
+                qualityPreset: _ui.qualityPreset.value,
+              );
+            }),
 
-              // Smooth spatial transition veil when jumping between places or launching an app/game.
-              IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: _isEnteringDemo
+            // 5. Smooth spatial transition veil when jumping between places or launching an app/game.
+            IgnorePointer(
+              child: Obx(
+                () => AnimatedOpacity(
+                  opacity: _ui.isEnteringDemo.value
                       ? 0.88
-                      : (_locomotion.isJumping ? 0.24 : 0.0),
+                      : (_ui.isJumping.value ? 0.24 : 0.0),
                   duration: const Duration(milliseconds: 260),
                   curve: Curves.easeOutCubic,
                   child: const ColoredBox(color: Color(0xFF060913)),
                 ),
               ),
+            ),
 
-              if (_isReturningFromPairing)
-                VrHomeLoadingSplashOverlay(
-                  visible: _isReturningFromPairing,
-                  isSyncingController: _isRemoteConnected,
-                ),
-            ],
-          ),
+            // 6. Pairing return splash transition.
+            Obx(() {
+              final returning = _ui.isReturningFromPairing.value;
+              if (!returning) return const SizedBox.shrink();
+              return VrHomeLoadingSplashOverlay(
+                visible: returning,
+                isSyncingController: _ui.isRemoteConnected.value,
+              );
+            }),
+          ],
         ),
       ),
     );
-    return Theme(
-      data: widget.theme.materialTheme,
-      child:
-          _bindings.wrapContent?.call(context, _homeSurfaceActive, content) ??
-          content,
+    final content = Obx(
+      () => PopScope(
+        canPop: !_ui.hasWorldModal.value,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _hasWorldModal) _dismissWorldModal();
+        },
+        child: scaffold,
+      ),
     );
+    return Obx(() {
+      final homeSurfaceActive = _routeVisible && !_ui.isDemoActive.value;
+      return Theme(
+        data: widget.theme.materialTheme,
+        child:
+            _bindings.wrapContent?.call(context, homeSurfaceActive, content) ??
+            content,
+      );
+    });
   }
 }
 
