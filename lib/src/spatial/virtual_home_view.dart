@@ -10,6 +10,8 @@ import 'package:vrlizate_commons/vrlizate_commons.dart'
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:vrlizate_joystick/vrlizate_joystick.dart'
+    show VrHapticHand, VrHapticPattern, VrKs31Haptics;
 import 'package:vrlizate_scene/vrlizate_scene.dart';
 import 'package:vrlizate/vrlizate.dart' show VrSpatialInputState;
 
@@ -3817,7 +3819,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
       if (hoverKey != null && hoverKey != _lastLaserHoverKey) {
         _lastLaserHoverKey = hoverKey;
-        HapticFeedback.selectionClick();
+        unawaited(
+          VrKs31Haptics.pulse(
+            VrHapticPattern.hoverTick,
+            hand: VrHapticHand.right,
+          ),
+        );
       } else if (hoverKey == null) {
         _lastLaserHoverKey = null;
       }
@@ -4479,7 +4486,14 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (line != null) {
         _lastProximityTouchedNpcId = hit.visitor.id;
         _lastProximityTouchAt = now;
-        HapticFeedback.selectionClick();
+        unawaited(
+          VrKs31Haptics.pulse(
+            VrHapticPattern.grab,
+            hand: identical(sample, hands.left)
+                ? VrHapticHand.left
+                : VrHapticHand.right,
+          ),
+        );
         _bindings.onSound?.call(VrHomeSound.hover);
         final icon = isEars ? '👂' : '👋';
         _batchUi(() {
