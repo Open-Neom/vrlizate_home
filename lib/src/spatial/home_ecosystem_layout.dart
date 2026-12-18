@@ -1493,6 +1493,33 @@ class HomeEcosystemLayout {
 
     switch (room.purpose) {
       case VrHomeRoomPurpose.openSourceGames:
+        final roomAccent = room.accent;
+        final stageTint = switch (room.id) {
+          'oss_hexgl' => 0xFF0E3A5E,
+          'oss_pulse_survivors' => 0xFF4C1D95,
+          'oss_xeonjia' => 0xFF1E5D75,
+          'oss_ricochlime' => 0xFF165B3A,
+          'oss_flutterflip' => 0xFF155744,
+          'oss_lichess_mobile' => 0xFF5C3A21,
+          'oss_hauberk' => 0xFF4A211E,
+          'oss_game_of_fifteen' => 0xFF284688,
+          'oss_sanmill' => 0xFF6E472B,
+          'oss_setonix' => 0xFF14533C,
+          _ => 0xFF7D70AD,
+        };
+        final cabinetTint = switch (room.id) {
+          'oss_hexgl' => 0xFF0F223A,
+          'oss_pulse_survivors' => 0xFF2E1065,
+          'oss_xeonjia' => 0xFF1A4354,
+          'oss_ricochlime' => 0xFF153828,
+          'oss_flutterflip' => 0xFF1D4035,
+          'oss_lichess_mobile' => 0xFF472916,
+          'oss_hauberk' => 0xFF331B1A,
+          'oss_game_of_fifteen' => 0xFF1F3260,
+          'oss_sanmill' => 0xFF4F3420,
+          'oss_setonix' => 0xFF2E1E4A,
+          _ => 0xFF413A5C,
+        };
         part(
           'community_stage',
           7.4,
@@ -1502,7 +1529,7 @@ class HomeEcosystemLayout {
           .24,
           1.2,
           HomeLobbyFinish.stone,
-          0xFF7D70AD,
+          stageTint,
           HomeLobbyShape.beveledBox,
         );
         part(
@@ -1514,7 +1541,7 @@ class HomeEcosystemLayout {
           2.15,
           .18,
           HomeLobbyFinish.oak,
-          0xFF413A5C,
+          cabinetTint,
           HomeLobbyShape.beveledBox,
         );
         part(
@@ -1526,46 +1553,123 @@ class HomeEcosystemLayout {
           1.77,
           .05,
           HomeLobbyFinish.plaster,
-          0xFF99D8D3,
+          roomAccent,
           HomeLobbyShape.beveledBox,
         );
-        part(
-          'gamepad_body',
-          7.4,
-          .82,
-          -2.0,
-          1.55,
-          .56,
-          .58,
-          HomeLobbyFinish.fabric,
-          0xFF60527D,
-          HomeLobbyShape.ellipsoid,
-        );
-        for (final end in const [-1.0, 1.0]) {
-          part(
-            'gamepad_grip_$end',
-            7.4 + end * .53,
-            .67,
-            -1.96,
-            .49,
-            .65,
-            .58,
-            HomeLobbyFinish.fabric,
-            0xFF60527D,
-            HomeLobbyShape.ellipsoid,
-          );
-          part(
-            'gamepad_button_$end',
-            7.4 + end * .42,
-            1.09,
-            -1.98,
-            .16,
-            .08,
-            .16,
-            HomeLobbyFinish.trim,
-            end < 0 ? 0xFFCAF3EB : 0xFFB6A0FF,
-            HomeLobbyShape.cylinder,
-          );
+        // Unique 3D centerpiece sculpture per playable game pavilion so every
+        // room in the Open Source Gallery feels like its own distinct world.
+        switch (room.id) {
+          case 'oss_hexgl':
+            // Anti-gravity racing ship + twin jet engines on glowing launch pad.
+            part('hexgl_hull', 7.4, .78, -2.0, 2.2, .34, .72, HomeLobbyFinish.trim, 0xFF00E5FF, HomeLobbyShape.beveledBox);
+            part('hexgl_cockpit', 7.55, 1.02, -2.0, .95, .26, .42, HomeLobbyFinish.plaster, 0xFFE0F7FF, HomeLobbyShape.ellipsoid);
+            for (final s in const [-1.0, 1.0]) {
+              part('hexgl_wing_$s', 7.15, .72, -2.0 + s * .56, 1.35, .12, .52, HomeLobbyFinish.trim, 0xFFF97316, HomeLobbyShape.beveledBox);
+              part('hexgl_thruster_$s', 6.32, .78, -2.0 + s * .24, .34, .22, .22, HomeLobbyFinish.trim, 0xFF38BDF8, HomeLobbyShape.cylinder);
+            }
+          case 'oss_pulse_survivors':
+            // Floating neon synth-crystal core + 4 energy pylons.
+            part('pulse_core', 7.4, 1.15, -2.0, .62, 1.18, .62, HomeLobbyFinish.trim, 0xFFE879F9, HomeLobbyShape.ellipsoid);
+            for (final dx in const [-1.0, 1.0]) {
+              for (final dz in const [-1.0, 1.0]) {
+                part('pulse_pylon_${dx}_$dz', 7.4 + dx * 1.05, .68, -2.0 + dz * .38, .22, .88, .22, HomeLobbyFinish.trim, dx < 0 ? 0xFF34D399 : 0xFFC084FC, HomeLobbyShape.cylinder);
+              }
+            }
+          case 'oss_xeonjia':
+            // Cluster of sculpted glacial ice crystal spires on snow marble.
+            part('ice_spire_main', 7.4, 1.12, -2.0, .54, 1.65, .54, HomeLobbyFinish.trim, 0xFF67E8F9, HomeLobbyShape.cylinder);
+            part('ice_spire_l', 6.82, .86, -1.85, .40, 1.12, .40, HomeLobbyFinish.trim, 0xFFA5F3FC, HomeLobbyShape.cylinder);
+            part('ice_spire_r', 7.98, .92, -2.12, .44, 1.24, .44, HomeLobbyFinish.trim, 0xFF38BDF8, HomeLobbyShape.cylinder);
+            part('ice_cap', 7.4, .32, -2.0, 2.3, .16, .95, HomeLobbyFinish.plaster, 0xFFE0F7FA, HomeLobbyShape.beveledBox);
+          case 'oss_ricochlime':
+            // Neon lime ricochet bumper arena with glowing orbs.
+            part('rico_bumper_l', 6.55, .74, -2.0, .28, .85, .78, HomeLobbyFinish.trim, 0xFF4ADE80, HomeLobbyShape.beveledBox);
+            part('rico_bumper_r', 8.25, .74, -2.0, .28, .85, .78, HomeLobbyFinish.trim, 0xFF2DD4BF, HomeLobbyShape.beveledBox);
+            part('rico_orb_main', 7.4, .95, -2.0, .66, .66, .66, HomeLobbyFinish.trim, 0xFF86EFAC, HomeLobbyShape.ellipsoid);
+            part('rico_orb_mini', 7.85, 1.26, -1.82, .30, .30, .30, HomeLobbyFinish.plaster, 0xFFFDE047, HomeLobbyShape.ellipsoid);
+          case 'oss_flutterflip':
+            // Reversi green felt table with stacked white & obsidian discs.
+            part('reversi_board', 7.4, .58, -2.0, 1.85, .26, .96, HomeLobbyFinish.fabric, 0xFF059669, HomeLobbyShape.beveledBox);
+            for (var i = 0; i < 4; i++) {
+              part('reversi_disc_$i', 6.75 + i * .44, .78, -2.0 + (i.isEven ? -.14 : .14), .32, .12, .32, HomeLobbyFinish.trim, i.isEven ? 0xFFF8FAFC : 0xFF1E293B, HomeLobbyShape.cylinder);
+            }
+          case 'oss_lichess_mobile':
+            // Giant marble chessboard pedestal with sculpted ivory King & obsidian Queen.
+            part('chess_table', 7.4, .56, -2.0, 2.05, .28, 1.0, HomeLobbyFinish.oak, 0xFF6B3E26, HomeLobbyShape.beveledBox);
+            part('chess_board', 7.4, .73, -2.0, 1.78, .08, .86, HomeLobbyFinish.plaster, 0xFFF5EFE6, HomeLobbyShape.beveledBox);
+            part('chess_king_base', 6.95, 1.12, -2.0, .34, .72, .34, HomeLobbyFinish.plaster, 0xFFFFFBEB, HomeLobbyShape.cylinder);
+            part('chess_king_crown', 6.95, 1.56, -2.0, .28, .22, .28, HomeLobbyFinish.trim, 0xFFFBBF24, HomeLobbyShape.ellipsoid);
+            part('chess_queen_base', 7.85, 1.08, -2.0, .34, .64, .34, HomeLobbyFinish.stone, 0xFF1F2937, HomeLobbyShape.cylinder);
+            part('chess_queen_crown', 7.85, 1.48, -2.0, .26, .20, .26, HomeLobbyFinish.trim, 0xFFE5C158, HomeLobbyShape.ellipsoid);
+          case 'oss_hauberk':
+            // Twin dungeon stone braziers with glowing ember fire & rune obelisk.
+            part('crypt_obelisk', 7.4, 1.05, -2.0, .48, 1.45, .48, HomeLobbyFinish.stone, 0xFF3F2E2C, HomeLobbyShape.beveledBox);
+            for (final s in const [-1.0, 1.0]) {
+              part('crypt_brazier_$s', 7.4 + s * .95, .64, -2.0, .42, .68, .42, HomeLobbyFinish.stone, 0xFF44403C, HomeLobbyShape.cylinder);
+              part('crypt_flame_$s', 7.4 + s * .95, 1.12, -2.0, .34, .44, .34, HomeLobbyFinish.trim, 0xFFFB923C, HomeLobbyShape.ellipsoid);
+            }
+          case 'oss_game_of_fifteen':
+            // Sculptural sliding tile mosaic in 3 stepped rows.
+            for (var col = 0; col < 3; col++) {
+              for (var row = 0; row < 2; row++) {
+                if (col == 2 && row == 0) continue; // Classic open 15-puzzle slot!
+                final tileColor = (col + row).isEven ? 0xFFF59E0B : 0xFF60A5FA;
+                part('tile_${col}_$row', 6.85 + col * .55, .62 + row * .48, -2.0, .44, .40, .24, HomeLobbyFinish.trim, tileColor, HomeLobbyShape.beveledBox);
+              }
+            }
+          case 'oss_sanmill':
+            // Zen Nine Men's Morris concentric wooden board & jade/ivory stones.
+            part('mill_pedestal', 7.4, .58, -2.0, 1.95, .26, .95, HomeLobbyFinish.oak, 0xFF8C5A3C, HomeLobbyShape.beveledBox);
+            part('mill_ring_inner', 7.4, .76, -2.0, 1.15, .10, .62, HomeLobbyFinish.trim, 0xFF5EEAD4, HomeLobbyShape.beveledBox);
+            for (final dx in const [-.72, 0.0, .72]) {
+              part('mill_stone_$dx', 7.4 + dx, .92, -2.0, .26, .20, .26, HomeLobbyFinish.plaster, dx == 0.0 ? 0xFF14B8A6 : 0xFFFDF2E9, HomeLobbyShape.ellipsoid);
+            }
+          case 'oss_setonix':
+            // Tabletop gaming velvet podium + sculpted jumbo die & chips.
+            part('tabletop_felt', 7.4, .54, -2.0, 2.05, .24, .98, HomeLobbyFinish.fabric, 0xFF065F46, HomeLobbyShape.beveledBox);
+            part('tabletop_die', 7.4, 1.02, -2.0, .66, .66, .66, HomeLobbyFinish.plaster, 0xFFFAF5FF, HomeLobbyShape.beveledBox);
+            for (final s in const [-1.0, 1.0]) {
+              part('tabletop_chip_$s', 7.4 + s * .72, .80, -1.96, .34, .22, .34, HomeLobbyFinish.trim, s < 0 ? 0xFFF59E0B : 0xFFC084FC, HomeLobbyShape.cylinder);
+            }
+          default:
+            part(
+              'gamepad_body',
+              7.4,
+              .82,
+              -2.0,
+              1.55,
+              .56,
+              .58,
+              HomeLobbyFinish.fabric,
+              0xFF60527D,
+              HomeLobbyShape.ellipsoid,
+            );
+            for (final end in const [-1.0, 1.0]) {
+              part(
+                'gamepad_grip_$end',
+                7.4 + end * .53,
+                .67,
+                -1.96,
+                .49,
+                .65,
+                .58,
+                HomeLobbyFinish.fabric,
+                0xFF60527D,
+                HomeLobbyShape.ellipsoid,
+              );
+              part(
+                'gamepad_button_$end',
+                7.4 + end * .42,
+                1.09,
+                -1.98,
+                .16,
+                .08,
+                .16,
+                HomeLobbyFinish.trim,
+                end < 0 ? 0xFFCAF3EB : 0xFFB6A0FF,
+                HomeLobbyShape.cylinder,
+              );
+            }
         }
         for (var bay = 0; bay < 3; bay++) {
           final x = 4.8 + bay * 1.85;
@@ -1578,7 +1682,7 @@ class HomeEcosystemLayout {
             1.84,
             .88,
             HomeLobbyFinish.oak,
-            0xFF413A5C,
+            cabinetTint,
             HomeLobbyShape.beveledBox,
           );
           part(
@@ -1590,7 +1694,7 @@ class HomeEcosystemLayout {
             .71,
             .055,
             HomeLobbyFinish.plaster,
-            bay.isEven ? 0xFFB7E6DD : 0xFFC2AEED,
+            bay.isEven ? roomAccent : 0xFFE2E8F0,
             HomeLobbyShape.beveledBox,
           );
           part(
@@ -1602,7 +1706,7 @@ class HomeEcosystemLayout {
             .12,
             .38,
             HomeLobbyFinish.trim,
-            0xFF92CEC6,
+            roomAccent,
             HomeLobbyShape.beveledBox,
           );
           part(
@@ -1628,7 +1732,7 @@ class HomeEcosystemLayout {
             .07,
             .16,
             HomeLobbyFinish.trim,
-            direction < 0 ? 0xFFC6B4FA : 0xFFA3E2D6,
+            direction < 0 ? roomAccent : 0xFFE2F8F5,
             HomeLobbyShape.beveledBox,
           );
         }
