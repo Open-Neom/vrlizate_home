@@ -110,11 +110,15 @@ class VrHomeGamepadPolicy {
     final isX =
         event.type == VrInputType.buttonX ||
         (event.type == VrInputType.trigger &&
-            (button == VrGamepadButton.x || button == 'x'));
+            (button == VrGamepadButton.x ||
+                button == 'x' ||
+                button == 'nav_back'));
     final isY =
         event.type == VrInputType.buttonY ||
         (event.type == VrInputType.trigger &&
-            (button == VrGamepadButton.y || button == 'y'));
+            (button == VrGamepadButton.y ||
+                button == 'y' ||
+                button == 'nav_forward'));
     final isMenuToggle =
         event.type == VrInputType.trigger &&
         (button == 'l1' ||
