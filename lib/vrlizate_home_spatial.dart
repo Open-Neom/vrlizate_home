@@ -3,6 +3,7 @@ library;
 
 export 'package:vrlizate_avatar/vrlizate_avatar.dart' show VrAvatarVoiceGender;
 
+export 'src/theme/vr_home_lighting.dart';
 export 'src/ecosystem/vr_home_ecosystem_room.dart';
 export 'src/ecosystem/vr_home_room_presentation.dart';
 export 'src/ecosystem/vr_home_room_content.dart';

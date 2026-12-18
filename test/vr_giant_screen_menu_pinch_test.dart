@@ -2,7 +2,12 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_home/vrlizate_home_spatial.dart';
-import 'package:vrlizate_scene/vrlizate_scene.dart' show VrRoomPlane;
+import 'package:vrlizate_scene/vrlizate_scene.dart'
+    show StereoHeadRig, VrRoomPlane;
+import 'package:vrlizate/vrlizate.dart' show VrInputSource, VrSpatialInputState;
+import 'package:vrlizate_home/src/spatial/vr_home_library_drag.dart';
+import 'package:vrlizate_joystick/vrlizate_joystick.dart'
+    show RemoteControllerState;
 
 void main() {
   group('VrDemoLibraryPanel Giant 3D Screen Pinch-Move & Activation', () {
@@ -82,6 +87,83 @@ void main() {
         expect(opened, ['riviera_rush']);
       },
     );
+
+    for (final phone in [false, true]) {
+      test(
+        'A moves only a handle and releases at the new pose, phone=$phone',
+        () async {
+          final opened = <String>[];
+          final panel = await buildPanel(openedIds: opened, actions: []);
+          addTearDown(panel.dispose);
+          final rig = StereoHeadRig()..eyeCenter.setValues(0, 1.60, 0);
+          final eye = rig.eyeCenter.clone();
+          panel.moveWithViewerOrientation(
+            targetPosition: vm.Vector3(0, 1.60, -2.0),
+            viewerEye: eye,
+          );
+          final start = panel.worldPosition;
+          final handle = walk(panel.root).firstWhere(panel.isMoveHandle);
+          final card = walk(panel.root).firstWhere(panel.owns);
+          final drag = VrHomeLibraryDrag();
+          final owner = phone
+              ? VrInputSource.remotePhone
+              : VrInputSource.gamepad;
+          expect(drag.begin(panel, card, owner), isFalse);
+          panel.setMoving(true); // A hand already owns the library.
+          expect(drag.begin(panel, handle, owner), isTrue);
+          expect(drag.active, isFalse);
+          panel.setMoving(false);
+          expect(drag.begin(panel, handle, owner), isTrue);
+          expect(panel.isMoving, isTrue);
+
+          void frame(double axis, {bool disconnect = false}) {
+            drag.update(
+              dt: .05,
+              rig: rig,
+              gamepad: VrSpatialInputState()
+                ..moveY = phone ? 0 : axis
+                ..lookX = phone ? 0 : axis
+                ..lookY = phone ? 0 : axis,
+              phone: RemoteControllerState(
+                orientation: vm.Quaternion.identity(),
+                stickY: phone ? axis : 0,
+                turnRate: phone ? axis : 0,
+                pitchRate: phone ? axis : 0,
+                isNeutralized: disconnect,
+              ),
+              planes: null,
+            );
+          }
+
+          for (var i = 0; i < 4; i++) {
+            frame(1);
+          }
+          final placed = panel.worldPosition;
+          expect((placed - start).dot(rig.screenRight), greaterThan(.15));
+          expect(placed.y, greaterThan(start.y + .15));
+          expect(
+            (placed - eye).length,
+            greaterThan((start - eye).length + .20),
+          );
+          expect(rig.eyeCenter, eye);
+          drag.release();
+          expect(panel.isMoving, isFalse);
+          frame(1);
+          expect(panel.worldPosition, placed);
+          expect(drag.ownsAxes, isTrue);
+          frame(0);
+          expect(drag.ownsAxes, isFalse);
+          expect(opened, isEmpty);
+          if (phone) {
+            drag.begin(panel, handle, owner);
+            frame(-1, disconnect: true);
+            expect(drag.ownsAxes, isFalse);
+            expect(panel.isMoving, isFalse);
+            expect(panel.worldPosition, placed);
+          }
+        },
+      );
+    }
 
     test(
       'moveWithViewerOrientation moves Giant 3D Screen in X/Y/Z within bounds and keeps worldScale',

@@ -82,6 +82,14 @@ class HomeLobbyWaypoint {
   });
 }
 
+/// Copy supplied by the host for a playable retro computer exhibit.
+typedef HomeRetroDisplay = ({
+  String collection,
+  String headline,
+  String caption,
+  String action,
+});
+
 /// A static, selectable landmark linking to a real existing experience.
 class HomeExhibit {
   final String id, title, demoId, roomId;
@@ -95,8 +103,12 @@ class HomeExhibit {
     this.x,
     this.z,
     this.yaw,
-    this.accent,
-  );
+    this.accent, {
+    this.retroDisplay,
+  });
+
+  /// Replaces the generic kiosk and placard while keeping the same demo route.
+  final HomeRetroDisplay? retroDisplay;
 }
 
 abstract final class HomeLobbyLayout {

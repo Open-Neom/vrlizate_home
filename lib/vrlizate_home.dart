@@ -5,6 +5,7 @@ library;
 
 export 'domain/models/vr_home_mall_blueprint.dart';
 export 'domain/models/vr_home_room_blueprint.dart';
+export 'src/theme/vr_home_lighting.dart';
 export 'src/ecosystem/vr_home_ecosystem_room.dart';
 export 'src/ecosystem/vr_home_room_presentation.dart';
 export 'src/ecosystem/vr_home_room_content.dart';

@@ -207,7 +207,7 @@ class DemoPreviewWorldPanel {
 
     final labels = await Future.wait([
       _label(
-        data.title.toUpperCase(),
+        data.title.contains('vMudra') ? data.title : data.title.toUpperCase(),
         pose: pose,
         y: 0.33,
         height: 0.09,

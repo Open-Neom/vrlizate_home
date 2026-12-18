@@ -91,14 +91,13 @@ class VrLibraryArtwork {
         fontFamily: (icon ?? Icons.view_in_ar_rounded).fontFamily,
         width: 170,
       );
-      _text(
-        canvas,
-        badge.toUpperCase(),
-        const Offset(38, 131),
-        24,
-        color: Colors.white.withValues(alpha: .9),
-        width: 560,
-      );
+      if (badge.isNotEmpty) {
+        // Status text can sit over any catalog accent, including pale yellow.
+        canvas.drawRect(const Rect.fromLTWH(0, 122, 640, 46),
+            Paint()..color = const Color(0xFF182433));
+        _text(canvas, badge.toUpperCase(), const Offset(36, 128), 28,
+            color: Colors.white, width: 568, weight: FontWeight.w600);
+      }
       _text(
         canvas,
         title,
@@ -568,7 +567,7 @@ class VrDemoLibraryPanel {
         'hint',
         VrLibraryArtwork(
           theme: theme,
-          title: 'Pinch: abrir · Barra: mover 3D',
+          title: 'Pinza para abrir',
         ),
         1.18,
         .97,
@@ -676,7 +675,7 @@ class VrDemoLibraryPanel {
         'move_handle',
         VrLibraryArtwork(
           theme: theme,
-          title: '✋ Pellizca y arrastra para mover pantalla',
+          title: 'Pinza y arrastra la barra',
           accent: theme.accent,
           icon: Icons.open_with_rounded,
         ),

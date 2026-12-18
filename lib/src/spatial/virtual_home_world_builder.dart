@@ -17,6 +17,8 @@ import 'package:vrlizate_scene/vrlizate_scene.dart'
         VrPeerAvatarStage,
         VrQualityPreset,
         VrQualityTier,
+        VrSculptedArrays,
+        VrSculptedGeometry,
         VrSky,
         VrStarfieldRequest,
         VrTextBitmap,
@@ -24,10 +26,12 @@ import 'package:vrlizate_scene/vrlizate_scene.dart'
         VrTextRaster;
 
 import '../theme/vr_home_theme.dart';
+import '../theme/vr_home_lighting.dart';
 import '../ecosystem/vr_home_ecosystem_room.dart';
 import 'home_architecture_batch.dart';
 import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
+import 'home_retro_museum.dart';
 import 'home_room_identity.dart';
 import 'home_room_portal_immersion.dart';
 import 'home_plaza_crowd.dart';
@@ -68,12 +72,14 @@ class VirtualHomeWorldBuilder {
     Iterable<HomeExhibit> exhibits = const [],
     Iterable<VrHomeEcosystemRoom> ecosystemRooms = const [],
     this.theme = VrHomeThemeData.aurora,
+    VrHomeLighting? lighting,
     Iterable<VrWorldEntity>? worldObjects,
     HomePlazaTopology plazaTopology = HomePlazaTopology.boulevard,
     HomeEcosystemLayout? customEcosystemLayout,
     this.includeLobbyBackdrop = true,
     this.plazaBannerText,
-  }) : exhibits = List<HomeExhibit>.unmodifiable(exhibits),
+  }) : _lighting = lighting?.at(DateTime.now()),
+       exhibits = List<HomeExhibit>.unmodifiable(exhibits),
        ecosystemLayout =
            customEcosystemLayout ??
            HomeEcosystemLayout(
@@ -82,6 +88,18 @@ class VirtualHomeWorldBuilder {
              topology: plazaTopology,
            );
   final List<HomeExhibit> exhibits;
+
+  /// Keep freestanding displays solid without drawing the collision boxes.
+  HomeWalkSpace createWalkSpace() => HomeWalkSpace(
+    rooms: ecosystemLayout.rooms,
+    elevations: ecosystemLayout.elevations,
+    boxes: [
+      ...ecosystemLayout.boxes,
+      for (final exhibit in exhibits)
+        if (exhibit.retroDisplay != null) ...HomeRetroMuseum.footprint(exhibit),
+    ],
+  );
+
   final HomeEcosystemLayout ecosystemLayout;
   final bool includeLobbyBackdrop;
   final String? plazaBannerText;
@@ -94,6 +112,85 @@ class VirtualHomeWorldBuilder {
   Scene? _scene;
   Node? _environmentRoot;
   DirectionalLight? _sunLight;
+  Node? _sunNode;
+  VrHomeLighting? _lighting;
+  bool get _usesStars =>
+      _lighting == null ? _isDarkAtmosphere : _lighting == VrHomeLighting.night;
+
+  /// Updates the existing sky, fog and light while keeping scene objects alive.
+  void setLighting(VrHomeLighting? lighting) {
+    final next = lighting?.at(DateTime.now());
+    if (next == _lighting) return;
+    _lighting = next;
+    final scene = _scene;
+    if (scene == null) return;
+    if (next == null) {
+      _setupSkyAndIbl(scene);
+      _installThemeSkyEnvironment(scene);
+      _sunNode?.localTransform = vm.Matrix4.translationValues(3, 7, -8);
+      _sunLight?.intensity = _isDarkAtmosphere ? 2.25 : 3.1;
+      _sunLight?.color = !_isDarkAtmosphere
+          ? vm.Vector3(1, .94, .84)
+          : theme.id == 'midnight'
+          ? vm.Vector3(.84, .86, 1)
+          : vm.Vector3(.78, .94, 1);
+    } else {
+      _applyClockLighting(scene, next);
+    }
+  }
+
+  void _applyClockLighting(Scene scene, VrHomeLighting phase) {
+    final (sky, ibl, strength, color) = switch (phase) {
+      VrHomeLighting.day => (VrSky.day(), 1.05, 3.15, vm.Vector3(1, .95, .85)),
+      VrHomeLighting.dawn => (
+        VrSky.dusk(sunDirection: vm.Vector3(.65, .28, -.45)),
+        .86,
+        2.55,
+        vm.Vector3(1, .82, .68),
+      ),
+      VrHomeLighting.dusk => (VrSky.dusk(), .82, 2.35, vm.Vector3(1, .73, .56)),
+      VrHomeLighting.night => (
+        VrSky.night(),
+        .75,
+        1.85,
+        vm.Vector3(.70, .82, 1),
+      ),
+      VrHomeLighting.automatic => throw StateError(
+        'Expected a resolved Home light',
+      ),
+    };
+    VrSky.applyGradient(scene, sky, intensity: ibl);
+    _sunLight?.intensity = strength;
+    _sunLight?.color = color;
+    final rotation = vm.Quaternion.fromTwoVectors(
+      vm.Vector3(-.3, -.8, .55),
+      -sky.sunDirection,
+    );
+    _sunNode?.localTransform = vm.Matrix4.compose(
+      vm.Vector3(3, 7, -8),
+      rotation,
+      vm.Vector3.all(1),
+    );
+    _baseFogColor = sky.horizonColor.clone();
+    _baseFogDensity = phase == VrHomeLighting.night ? .0036 : .003;
+    _lastImmersionRoomId = null;
+    _lastImmersionStrength = -1;
+    _immersionFogDirty = false;
+    VrAtmosphericFogProfile(
+      enabled: true,
+      color: sky.horizonColor,
+      density: _baseFogDensity,
+      maxOpacity: .42,
+      heightFalloff: .045,
+      cutoffDistance: 220,
+      skyColorInfluence: .24,
+      sunInScatter: .1,
+    ).applyTo(scene);
+    if (phase == VrHomeLighting.night) {
+      unawaited(_applyStellarSky(scene, _generation));
+    }
+  }
+
   FloorWaypoint? _hoveredWaypoint;
   static const int maxPooledPointLights = 4;
   final List<_RoomPointLightSpec> _pointLightSpecs = [];
@@ -334,7 +431,7 @@ class VirtualHomeWorldBuilder {
 
     final root = Node(name: 'home_lobby_environment');
     _environmentRoot = root;
-    _setupSkyAndIbl(scene);
+    if (_lighting == null) _setupSkyAndIbl(scene);
     _applyScenePolish(scene, highEnd: enableShadows);
     _crowd?.peerStage.setShadowsEnabled(enableShadows);
     _setupLighting(
@@ -342,6 +439,7 @@ class VirtualHomeWorldBuilder {
       enableShadows: enableShadows,
       shadowMapResolution: shadowMapResolution,
     );
+    if (_lighting case final phase?) _applyClockLighting(scene, phase);
     _setupArchitecture(root);
     if (includeLobbyBackdrop) {
       _setupPanorama(root);
@@ -399,11 +497,11 @@ class VirtualHomeWorldBuilder {
   }
 
   Future<void> _applyStellarSky(Scene scene, int generation) async {
-    if (!_isDarkAtmosphere || generation != _generation) return;
+    if (!_usesStars || generation != _generation) return;
     final isMidnight = theme.id == 'midnight';
     await VrSky.applyStars(
       scene,
-      isCurrent: () => generation == _generation && _isDarkAtmosphere,
+      isCurrent: () => generation == _generation && _usesStars,
       request: VrStarfieldRequest(
         width: 1024,
         height: 512,
@@ -413,6 +511,11 @@ class VirtualHomeWorldBuilder {
         nebulaTint: isMidnight ? 0xFF3A2C6E : 0xFF14566B,
         milkyWay: 0.68,
         horizonGlow: 0.16,
+        // Keep the observatory floor and ramp edges visible at night without
+        // brightening the stars or adding another light/shadow pass per eye.
+        ambientRadiance: _lighting == VrHomeLighting.night
+            ? (r: .24, g: .32, b: .46)
+            : null,
       ),
       intensity: 0.78,
     );
@@ -532,7 +635,7 @@ class VirtualHomeWorldBuilder {
       shadowSoftness: .18,
     );
     root.add(
-      Node(name: 'lobby_daylight')
+      _sunNode = Node(name: 'lobby_daylight')
         ..addComponent(
           DirectionalLightComponent.aimed(
             _sunLight!,
@@ -1216,6 +1319,13 @@ class VirtualHomeWorldBuilder {
     }
   }
 
+  /// CPU counterpart of the cached gallery meshes, for bounds and cost checks.
+  @visibleForTesting
+  static Map<String, VrSculptedArrays> galleryStoneSamples() => {
+    for (final stone in _GalleryStone.values)
+      stone.name: stone.build(VrSculptedGeometry.beveledBoxArrays),
+  };
+
   void _setupExhibits(Node root) {
     for (final exhibit in exhibits) {
       final group = Node(name: 'exhibit_${exhibit.id}')
@@ -1225,6 +1335,19 @@ class VirtualHomeWorldBuilder {
           exhibit.z,
         ).multiplied(vm.Matrix4.rotationY(exhibit.yaw));
       root.add(group);
+      if (exhibit.retroDisplay != null) {
+        final cabinet = Node(name: '${exhibit.id}_cabinet')..shadowStatic = true;
+        _HomeArchitectureVariant(
+          node: cabinet,
+          batch: HomeRetroMuseum.cabinet(exhibit.accent),
+          defaultColor: 0xFFFFFFFF,
+          pbrMaterial: _matte(0xFFFFFFFF, roughness: .52)..vertexColorWeight = 1,
+          bakedMaterial: UnlitMaterial()..vertexColorWeight = 1,
+        ).apply(baked: _bakedArchitecture);
+        group.add(cabinet);
+        _exhibits[cabinet] = exhibit;
+        continue;
+      }
       final material = _matte(
         exhibit.accent,
         roughness: 0.34,
@@ -1306,7 +1429,7 @@ class VirtualHomeWorldBuilder {
         case 'kiosk_visor':
           part(
             'pedestal',
-            CuboidGeometry(vm.Vector3(0.55, 0.95, 0.45)),
+            _GalleryStone.pedestal.mesh,
             0,
             0.475,
             0,
@@ -1339,7 +1462,7 @@ class VirtualHomeWorldBuilder {
         case 'kiosk_motor':
           part(
             'pedestal',
-            CuboidGeometry(vm.Vector3(0.55, 0.95, 0.45)),
+            _GalleryStone.pedestal.mesh,
             0,
             0.475,
             0,
@@ -1363,7 +1486,7 @@ class VirtualHomeWorldBuilder {
         case 'kiosk_arcade':
           part(
             'cabinet_base',
-            CuboidGeometry(vm.Vector3(0.56, 1.15, 0.46)),
+            _GalleryStone.cabinet.mesh,
             0,
             0.575,
             0,
@@ -1390,7 +1513,7 @@ class VirtualHomeWorldBuilder {
         case 'kiosk_strategy':
           part(
             'table_base',
-            CuboidGeometry(vm.Vector3(0.62, 0.95, 0.52)),
+            _GalleryStone.table.mesh,
             0,
             0.475,
             0,
@@ -1416,7 +1539,7 @@ class VirtualHomeWorldBuilder {
         case 'kiosk_worlds':
           part(
             'island_base',
-            CuboidGeometry(vm.Vector3(0.68, 0.95, 0.52)),
+            _GalleryStone.island.mesh,
             0,
             0.475,
             0,
@@ -1440,7 +1563,7 @@ class VirtualHomeWorldBuilder {
         case 'kiosk_labs':
           part(
             'pedestal',
-            CuboidGeometry(vm.Vector3(0.58, 0.95, 0.46)),
+            _GalleryStone.lab.mesh,
             0,
             0.475,
             0,
@@ -1468,7 +1591,7 @@ class VirtualHomeWorldBuilder {
           for (final side in const [-1.0, 1.0]) {
             part(
               'arch_pillar_$side',
-              CuboidGeometry(vm.Vector3(0.28, 1.95, 0.28)),
+              _GalleryStone.pillar.mesh,
               side * 0.92,
               0.975,
               0,
@@ -1477,7 +1600,7 @@ class VirtualHomeWorldBuilder {
           }
           part(
             'arch_lintel',
-            CuboidGeometry(vm.Vector3(2.15, 0.26, 0.32)),
+            _GalleryStone.lintel.mesh,
             0,
             1.98,
             0,
@@ -1514,10 +1637,35 @@ class VirtualHomeWorldBuilder {
     try {
       await Scene.initializeStaticResources();
       if (!Scene.isReadyToRender || generation != _generation) return;
-      _installThemeSkyEnvironment(scene);
+      if (_lighting == null) _installThemeSkyEnvironment(scene);
       _crowd?.mountGpu(root);
       _interactiveProps?.mountGpu(root);
       for (final exhibit in exhibits) {
+        if (exhibit.retroDisplay case final display?) {
+          final group = root.getChildByName('exhibit_${exhibit.id}')!;
+          for (final face in RetroMuseumFace.values) {
+            try {
+              final bitmap = await face.rasterize(display);
+              if (generation != _generation) return;
+              final marquee = face == RetroMuseumFace.marquee;
+              final label = VrTextLabel.fromBitmap(
+                bitmap,
+                marquee ? display.caption : display.action,
+                center: vm.Vector3(0, face.y, face.z),
+                height: face.height,
+                name: marquee ? '${exhibit.id}_label' : '${exhibit.id}_screen',
+              );
+              label.node.shadowCastingMode = ShadowCastingMode.off;
+              group.add(label.node);
+              _exhibits[label.node] = exhibit;
+            } catch (error) {
+              // A failed upload must not suppress signs for the rest of Home.
+              if (generation != _generation) return;
+              debugPrint('Home ${exhibit.id} ${face.name} unavailable: $error');
+            }
+          }
+          continue;
+        }
         final actionHint = exhibit.id == 'mall_directory'
             ? 'A · Cambiar de Plaza Famosa'
             : 'A · Abrir experiencia';
@@ -1781,6 +1929,9 @@ class VirtualHomeWorldBuilder {
     _showcases.clear();
     _environmentRoot?.parent?.remove(_environmentRoot!);
     _environmentRoot = null;
+    _scene = null;
+    _sunNode = null;
+    _sunLight = null;
     _exhibits.clear();
     _rooms.clear();
     _roomPortals.clear();
@@ -2185,6 +2336,41 @@ class VirtualHomeWorldBuilder {
     hoveredWaypoint: hoveredWaypoint,
     hoveredPedestal: hoveredPedestal,
     eyePosition: eyePosition,
+  );
+}
+
+// Shared by the six gallery kiosks, the Puerto Neom arch and mall directory.
+// Keep the original picking bounds and material slots. One chamfer per edge
+// catches grazing light without adding a trim mesh or another draw per eye.
+enum _GalleryStone {
+  pedestal(0.55, 0.95, 0.45, .062, .032),
+  cabinet(0.56, 1.15, 0.46, .062, .032),
+  table(0.62, 0.95, 0.52, .066, .035),
+  island(0.68, 0.95, 0.52, .072, .038),
+  lab(0.58, 0.95, 0.46, .062, .032),
+  pillar(0.28, 1.95, 0.28, .044, .024),
+  lintel(2.15, 0.26, 0.32, .075, .032);
+
+  const _GalleryStone(this.width, this.height, this.depth, this.radius, this.bevel);
+
+  final double width, height, depth, radius, bevel;
+
+  MeshGeometry get mesh => build(VrSculptedGeometry.beveledBox);
+
+  T build<T>(
+    T Function(
+      vm.Vector3, {
+      required double cornerRadius,
+      required double bevelZ,
+      required int cornerSegments,
+      required int bevelSegments,
+    }) create,
+  ) => create(
+    vm.Vector3(width, height, depth),
+    cornerRadius: radius,
+    bevelZ: bevel,
+    cornerSegments: 1,
+    bevelSegments: 1,
   );
 }
 

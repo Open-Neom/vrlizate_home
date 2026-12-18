@@ -1,3 +1,4 @@
+import 'dart:ui' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vrlizate_home/src/spatial/vr_demo_library_panel.dart';
 import 'package:vrlizate_home/vrlizate_home_catalog.dart';
@@ -52,6 +53,32 @@ void main() {
       expect(titleRows.every((y) => y < 306), isTrue);
     },
   );
+
+  test('cover status stays legible over a pale catalog accent', () async {
+    final cover = await const VrLibraryArtwork(
+      title: 'Portales',
+      badge: 'Instalado',
+      cover: true,
+      accent: Color(0xffffff99),
+    ).rasterize();
+    Color pixel(int x, int y) {
+      final i = (y * cover.width + x) * 4;
+      return Color.fromARGB(
+        255,
+        cover.pixels[i],
+        cover.pixels[i + 1],
+        cover.pixels[i + 2],
+      );
+    }
+
+    final background = pixel(32, 142).computeLuminance();
+    final lightest = [
+      for (int y = 130; y < 164; y++)
+        for (int x = 36; x < 230; x++) pixel(x, y).computeLuminance(),
+    ].reduce((a, b) => a > b ? a : b);
+    expect((lightest + .05) / (background + .05), greaterThan(7));
+    expect((cover.width, cover.height), (640, 424));
+  });
 
   test(
     'two hosts can use the same route without sharing inventory or focus',

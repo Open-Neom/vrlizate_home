@@ -32,6 +32,8 @@ import 'virtual_home_world_builder.dart';
 import 'vr_demo_library_model.dart';
 import 'vr_demo_library_panel.dart';
 import 'vr_home_input_policy.dart';
+import 'vr_home_panel_input.dart';
+import 'vr_home_library_drag.dart';
 import 'vr_home_loading_splash_overlay.dart';
 import 'vr_home_npc_microphone_hud.dart';
 import 'vr_home_spatial_bindings.dart';
@@ -39,6 +41,7 @@ import 'vr_home_room_panel.dart';
 import '../ecosystem/vr_home_room_controller.dart';
 import '../ecosystem/vr_home_room_presentation.dart';
 import '../theme/vr_home_theme.dart';
+import '../theme/vr_home_lighting.dart';
 import '../ecosystem/vr_home_ecosystem_room.dart';
 import 'package:vrlizate_joystick/vrlizate_joystick.dart';
 
@@ -469,12 +472,15 @@ class VirtualHomeScene extends StatefulWidget {
     super.key,
     required this.bindings,
     this.theme = VrHomeThemeData.aurora,
+    this.lighting,
     this.openPairingOnStart = false,
     this.startInHeadsetMode = false,
   });
 
   final VrHomeSpatialBindings bindings;
   final VrHomeThemeData theme;
+  /// Omit to retain the lighting authored by the theme.
+  final VrHomeLighting? lighting;
 
   final bool openPairingOnStart;
 
@@ -497,6 +503,19 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   // Modular Subsystems
   late VirtualHomeWorldBuilder _worldBuilder;
+  Timer? _homeLightTimer;
+
+  void _syncHomeLighting() {
+    _homeLightTimer?.cancel();
+    _worldBuilder.setLighting(widget.lighting);
+    if (_foreground && widget.lighting == VrHomeLighting.automatic) {
+      // A clock or timezone change is reflected within one minute while active.
+      _homeLightTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        _worldBuilder.setLighting(widget.lighting);
+      });
+    }
+  }
+
   final VirtualHomeLocomotionController _locomotion =
       VirtualHomeLocomotionController();
   late HomeWalkSpace _walkSpace;
@@ -510,7 +529,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   VrHomeEcosystemRoom? _hoveredRoom;
   bool _hoveredLibrary = false;
   vm.Vector3? _lastSafePosition;
-  final VrSpatialInputState _gamepadMotion = VrSpatialInputState();
+  VrSpatialInputState get _gamepadMotion => _homeGamepad.motion;
   double _swimMoveX = 0.0;
   double _swimMoveY = 0.0;
   double _mudraLookX = 0.0;
@@ -531,6 +550,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   /// shows, as with an empty room on Quest.
   static const double _laserReticleRange = 40.0;
   final VrHomeRemotePointer _remotePointer = VrHomeRemotePointer();
+  final _panelInput = VrHomePanelInput();
+  final _libraryDrag = VrHomeLibraryDrag();
   final VrHomeGamepadPolicy _homeGamepad = VrHomeGamepadPolicy();
   late final VrInputArbiter _arbiter;
   late final VrGamepadDriver _gamepadDriver;
@@ -677,13 +698,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       customEcosystemLayout: _bindings.customEcosystemLayout,
       includeLobbyBackdrop: _bindings.includeLobbyBackdrop,
       plazaBannerText: _bindings.plazaBannerText,
+      lighting: widget.lighting,
       theme: widget.theme,
     );
-    _walkSpace = HomeWalkSpace(
-      rooms: _worldBuilder.ecosystemLayout.rooms,
-      boxes: _worldBuilder.ecosystemLayout.boxes,
-      elevations: _worldBuilder.ecosystemLayout.elevations,
-    );
+    _walkSpace = _worldBuilder.createWalkSpace();
     _scene = Scene();
     _createRoomController();
     WidgetsBinding.instance.addObserver(this);
@@ -710,14 +728,31 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       }
       if (event.source == VrInputSource.gamepad) {
         if (event.handled) return;
-        switch (_homeGamepad.handle(event)) {
+        final wasPointing = _gamepadMotion.pointerActive;
+        final action = _homeGamepad.handle(event);
+        if (wasPointing != _gamepadMotion.pointerActive && mounted) {
+          // Rebuild only on acquisition/release. StereoSceneView tracks motion.
+          setState(() {});
+        }
+        if (_libraryDrag.active) {
+          if (!_libraryDrag.byPhone &&
+              (action == VrHomeGamepadAction.primary ||
+                  action == VrHomeGamepadAction.back)) {
+            _placeLibrary();
+          }
+          return;
+        }
+        switch (action) {
           case VrHomeGamepadAction.back:
             _handleBackAction();
           case VrHomeGamepadAction.primary:
-            if (_hasWorldModal) {
+            final ray = _homeGamepad.pointerRay(_rig);
+            if (ray != null) {
+              _selectPointedRay(ray, gamepad: true);
+            } else if (_hasWorldModal) {
               _activateWorldModalFocused();
             } else {
-              _handleRemoteTrigger();
+              _handleRemoteTrigger(controller: VrInputSource.gamepad);
             }
           case VrHomeGamepadAction.previousCategory:
             if (!_hasWorldModal) _cycleLibraryCategory(-1);
@@ -729,7 +764,6 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             break;
         }
         if (event.type == VrInputType.navigate) {
-          _gamepadMotion.handleEvent(event);
           final x = (event.data?['x'] as num?)?.toDouble() ?? 0.0;
           final y = (event.data?['y'] as num?)?.toDouble() ?? 0.0;
           if (_hasWorldModal && event.data?['stick'] != VrGamepadStick.right) {
@@ -814,6 +848,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       shadowMapResolution: _qualityPreset.shadowMapResolution,
       bakedArchitecture: _qualityPreset.tier == VrQualityTier.low,
     );
+    _syncHomeLighting();
     _bindAvatarAppearance();
     _buildLibrary();
     _bindings.onRegisterSpatialMenuToggle?.call(
@@ -850,6 +885,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   @override
   void didUpdateWidget(covariant VirtualHomeScene oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.lighting != oldWidget.lighting) _syncHomeLighting();
     if (!oldWidget.openPairingOnStart && widget.openPairingOnStart) {
       _pendingInitialPairing = true;
     }
@@ -931,13 +967,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         customEcosystemLayout: _bindings.customEcosystemLayout,
         includeLobbyBackdrop: _bindings.includeLobbyBackdrop,
         plazaBannerText: _bindings.plazaBannerText,
+        lighting: widget.lighting,
         theme: widget.theme,
       );
-      _walkSpace = HomeWalkSpace(
-        rooms: _worldBuilder.ecosystemLayout.rooms,
-        boxes: _worldBuilder.ecosystemLayout.boxes,
-        elevations: _worldBuilder.ecosystemLayout.elevations,
-      );
+      _walkSpace = _worldBuilder.createWalkSpace();
       _seatedSeat = null;
       _focusedSeat = null;
       final customChanged = !identical(
@@ -1035,6 +1068,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         return;
       }
       if (previous != null) {
+        _libraryDrag.release(reset: true);
         panel.root.localTransform = previous.root.localTransform.clone();
         panel.root.visible = previous.root.visible;
         _scene.remove(previous.root);
@@ -1237,12 +1271,28 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         Size(half, size.height),
       );
     }
+    _selectPointedRay(ray, gamepad: false);
+  }
+
+  void _selectPointedRay(vm.Ray ray, {required bool gamepad}) {
+    if (gamepad && (_panelInput.visible || !_hudHidden)) return;
     final hit = _scene.raycast(
       ray,
       where: _hasWorldModal
           ? _worldModalOwnsInteractiveNode
           : _homeRaycastCandidate,
     );
+    // The physical button edge has already been consumed. Resolve a direct
+    // hit before proximity hints and never fall back to a different gaze target.
+    if (gamepad && hit != null) {
+      if (_worldBuilder.blocksPointer(hit.node)) return;
+      if (_hasWorldModal) {
+        _handleWorldModalSelect(hit.node);
+      } else if (!_grabLibrary(hit.node, VrInputSource.gamepad)) {
+        _onSelect(hit.node);
+      }
+      return;
+    }
     final tappedNpc = (!_hasWorldModal && _bindings.onNpcAction != null)
         ? _worldBuilder.findFocusedVisitor(
             ray.origin,
@@ -1258,13 +1308,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                 math.pow(tappedNpc.z - ray.origin.z, 2),
           );
     if (tappedNpc != null && (hit == null || tappedNpcDist < hit.distance)) {
-      final event = _arbiter.acquire(
-        type: VrInputType.select,
-        source: VrInputSource.touch,
-      );
-      event.consume();
-      _arbiter.submit(event);
-      _arbiter.release(event);
+      if (!gamepad) _markHomeTouch();
       _engageNativeNpcBubble(tappedNpc);
       return;
     }
@@ -1282,38 +1326,36 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           (hit == null ||
               _worldBuilder.blocksPointer(hit.node) ||
               tappedSeatDist <= hit.distance + 0.35)) {
-        final event = _arbiter.acquire(
-          type: VrInputType.select,
-          source: VrInputSource.touch,
-        );
-        event.consume();
-        _arbiter.submit(event);
-        _arbiter.release(event);
+        if (!gamepad) _markHomeTouch();
         _sitOnSeat(tappedSeat);
         return;
       }
     }
     if (hit != null && !_worldBuilder.blocksPointer(hit.node)) {
-      final event = _arbiter.acquire(
-        type: VrInputType.select,
-        source: VrInputSource.touch,
-      );
-      // This screen-position ray owns the action; do not also select head gaze.
-      event.consume();
-      _arbiter.submit(event);
-      _arbiter.release(event);
+      if (!gamepad) _markHomeTouch();
       if (_hasWorldModal) {
         _handleWorldModalSelect(hit.node);
       } else {
         _onSelect(hit.node);
       }
-    } else if (!vrHandheldConsoleMode.value &&
+    } else if (!gamepad && !vrHandheldConsoleMode.value &&
         shouldRevealHomePreparationOnMiss(
           controlsHidden: _hudHidden,
           hasWorldModal: _hasWorldModal,
         )) {
       setState(() => _hudHidden = false);
     }
+  }
+
+  void _markHomeTouch() {
+    final event = _arbiter.acquire(
+      type: VrInputType.select,
+      source: VrInputSource.touch,
+    );
+    // The screen ray already owns the action. Do not also select head gaze.
+    event.consume();
+    _arbiter.submit(event);
+    _arbiter.release(event);
   }
 
   _HomeBackAction _backAction({required bool libraryInFront}) {
@@ -1494,6 +1536,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     final target = modal ? null : _focusedTarget;
     final a = switch ((modal, target)) {
       (true, _) => _worldModalFocusedLabel ?? 'Aceptar',
+      _ when _libraryDrag.active => 'Colocar',
+      _ when _hoveredAction == 'Mover 3D' => 'Mover 3D',
       (_, final resolved?) => resolved.primaryActionLabel,
       _ when library && _libraryDpadFocusActive => 'Elegir',
       _ when _remoteLaserMode && _remoteLaserHitsTarget =>
@@ -1543,14 +1587,25 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     );
   }
 
+  void _onWorldPanelVisibilityChanged(bool open) {
+    if (!mounted) return;
+    _panelInput.setVisible(open, _remoteController.latestState);
+    if (open) _libraryDrag.release(reset: true);
+    _gamepadMotion.reset();
+    _locomotion.suspendSmoothLocomotion();
+    _seedHeldRemoteButtons();
+    _syncRemotePointerFeedback();
+  }
+
   /// Keep the phone mesh, beam and hit feedback under one pointer contract.
   /// Capture hides the entire root; restoring it still respects current pose.
   bool _syncRemotePointerFeedback([RemoteControllerState? state]) {
     final active =
         _isRemoteConnected &&
         !_assistantCapturing &&
+        !_panelInput.visible &&
         VrHomeRemotePointer.isPointing(state ?? _remoteController.latestState);
-    _laserPointer.rootNode.visible = !_assistantCapturing;
+    _laserPointer.rootNode.visible = !_assistantCapturing && !_panelInput.visible;
     _laserPointer.visible = active;
     _laserPointer.setLaserBeamActive(active);
     return active;
@@ -1648,6 +1703,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _remoteController.onConnectionChanged.listen((connected) {
         if (mounted) {
           _arbiter.setDwellSuppressed(VrInputSource.remotePhone, connected);
+          if (!connected) {
+            _panelInput.disconnect(_arbiter);
+            if (_libraryDrag.byPhone) _libraryDrag.release(reset: true);
+          }
           _gamepadMotion.reset();
           _locomotion.suspendSmoothLocomotion();
           _bindings.onSound?.call(
@@ -1696,6 +1755,22 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             _isRemoteConnected = true;
             _hudHidden = true;
           });
+        }
+        if (_panelInput.route(_arbiter, state)) {
+          _seedHeldRemoteButtons();
+          return;
+        }
+        if (_libraryDrag.active) {
+          if (_libraryDrag.byPhone) {
+            if (state.isNeutralized) {
+              _libraryDrag.release(reset: true);
+            } else if ((state.btnA && !_remotePrimaryDown) ||
+                ((state.btnB || state.isActionPressed) && !_remoteBackDown)) {
+              _placeLibrary();
+            }
+          }
+          _seedHeldRemoteButtons();
+          return;
         }
         if (state.isNeutralized) {
           // The watchdog's synthetic release cancels travel and its heading
@@ -1840,7 +1915,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
               _modalLaserTriggerQueued = true;
             }
           } else {
-            _handleRemoteTrigger();
+            _handleRemoteTrigger(controller: VrInputSource.remotePhone);
           }
         }
         _remoteBackDown = backPressed;
@@ -1955,6 +2030,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   void _suspendHomeProducers({bool rebuild = true}) {
     if (_homeProducersSuspended) return;
     _homeProducersSuspended = true;
+    _libraryDrag.release(reset: true);
     _dismissItzliPanel(
       announce: false,
       haptic: false,
@@ -1977,7 +2053,6 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _bindings.onSuspend?.call();
     _remotePointer.reset();
     _homeGamepad.reset();
-    _gamepadMotion.reset();
     _swimMoveX = 0.0;
     _swimMoveY = 0.0;
     _mudraLookX = 0.0;
@@ -2085,6 +2160,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    _syncHomeLighting();
     if (!_foreground) {
       _suspendHomeProducers();
     } else {
@@ -2250,7 +2326,25 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     return null;
   }
 
-  void _handleRemoteTrigger() {
+  bool _grabLibrary(Node? node, VrInputSource controller) {
+    if (!_libraryDrag.begin(_library, node, controller)) return false;
+    if (_libraryDrag.active) {
+      _locomotion.suspendSmoothLocomotion();
+      _bindings.onSound?.call(VrHomeSound.hover);
+      setState(() => _statusMessage =
+          'Stick derecho para mover · izquierdo para acercar o alejar · A para colocar');
+    }
+    return true;
+  }
+
+  void _placeLibrary() {
+    _libraryDrag.release();
+    _bindings.onSound?.call(VrHomeSound.click);
+    setState(() => _statusMessage = 'Pantalla gigante colocada en tu espacio 3D');
+  }
+
+  void _handleRemoteTrigger({VrInputSource? controller}) {
+    if (_libraryDrag.active || _panelInput.visible) return;
     if (!_hudHidden && !_isRemoteConnected) return;
     if (_hasWorldModal) {
       _activateWorldModalFocused();
@@ -2260,6 +2354,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       vm.Ray.originDirection(_rig.eyeCenter, _rig.forward),
       where: _homeRaycastCandidate,
     );
+    if (controller != null && _grabLibrary(hit?.node, controller)) return;
     final library = _library;
     final libraryInFront = library != null && _isLibraryInFrontOfViewer();
     final libraryDist = library == null
@@ -2877,6 +2972,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   @override
   void dispose() {
+    _homeLightTimer?.cancel();
     _pairingSplashTimer?.cancel();
     vrHandheldConsoleMode.removeListener(_onHandheldModeChanged);
     _avatarAppearance?.removeListener(_avatarAppearanceChanged);
@@ -2963,6 +3059,19 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       }
     }
 
+    if (_libraryDrag.ownsAxes) {
+      if (_hasWorldModal || _libraryHiddenByUser) {
+        _libraryDrag.release();
+      }
+      _libraryDrag.update(
+        dt: dt,
+        rig: _rig,
+        phone: _remoteController.latestState,
+        gamepad: _gamepadMotion,
+        planes: _bindings.roomPlanesProvider,
+      );
+    }
+
     // Home owns movement because its walls and furniture need XZ collisions.
     // The scene's generic input integration remains disabled below.
     if (_locomotion.isVoiceMoving && !_locomotion.isJumping) {
@@ -2970,7 +3079,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           _gamepadMotion.moveX.abs() > 0.16 ||
           _gamepadMotion.moveY.abs() > 0.16 ||
           _gamepadMotion.lookX.abs() > 0.16;
-      if (gamepadOverride || _hasWorldModal) {
+      if (gamepadOverride || _hasWorldModal || _panelInput.visible ||
+          _libraryDrag.active) {
         _locomotion.stopVoiceMotion();
       } else {
         if (_isRemoteConnected) {
@@ -3015,7 +3125,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           }
         }
       }
-    } else if ((_hudHidden || _isRemoteConnected) && !_locomotion.isJumping) {
+    } else if ((_hudHidden || _isRemoteConnected) &&
+        !_locomotion.isJumping &&
+        !_panelInput.blocksMotion &&
+        !_libraryDrag.ownsAxes) {
       final state = _remoteController.latestState;
       if (_isRemoteConnected && state.recenter && !_lastRemoteRecenter) {
         _recenterView();
@@ -3268,7 +3381,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     final activeNpcId = _nativeTalkingNpc?.id ?? _activeNpc?.id;
     final activeNpcText = _activeNpcLiveText(activeNpcId);
     final immersion =
-        (_hasWorldModal || _isDemoActive || _isEnteringDemo || !_hudHidden)
+        (_hasWorldModal || _isDemoActive || _isEnteringDemo || !_hudHidden ||
+            _libraryDrag.active || _panelInput.visible)
         ? null
         : HomeRoomPortalImmersion.evaluate(
             eyeX: _rig.eyeCenter.x,
@@ -3298,7 +3412,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           activeNpcId != null && (_bindings.npcBusy?.call() ?? false),
       activeImmersion: immersion,
     );
-    _checkDirectHandProximityTouch();
+    if (!_panelInput.visible && !_libraryDrag.active) {
+      _checkDirectHandProximityTouch();
+    }
     _itzliPanel?.update(dt);
     _roomPanel?.update(dt);
     _optionsPanel?.update(dt);
@@ -3308,7 +3424,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
 
     // 3. Update 3D Controller & Laser Pointer for 2nd Smartphone Remote Controller
-    if (_isRemoteConnected) {
+    if (_isRemoteConnected && !_panelInput.visible) {
       final state = _remoteController.latestState;
       final hasLaserAim =
           state.laserX.abs() > 0.04 || state.laserY.abs() > 0.04;
@@ -3353,7 +3469,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _laserPointer.setHit(point: null, eye: _rig.eyeCenter);
         if (_modalLaserTriggerQueued) {
           _modalLaserTriggerQueued = false;
-          _handleRemoteTrigger();
+          _handleRemoteTrigger(controller: VrInputSource.remotePhone);
         }
       }
     }
@@ -3400,6 +3516,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       }
       _hoveredAction = interactiveNode == null
           ? null
+          : _library?.isMoveHandle(interactiveNode) == true
+          ? 'Mover 3D'
           : _worldBuilder.roomFor(interactiveNode) != null
           ? 'Entrar'
           : _worldBuilder.exhibitFor(interactiveNode) != null
@@ -3427,6 +3545,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                 minForwardDot: 0.88,
               )
             : null;
+        if (_grabLibrary(interactiveNode, VrInputSource.remotePhone)) return;
         if (interactiveNode != null) {
           _onSelect(interactiveNode);
         } else if (laserNpc != null) {
@@ -3553,6 +3672,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   // ─── Gaze & Selection Handlers ─────────────────────────────────────
 
   void _onHover(Node? node) {
+    if (_libraryDrag.active || _panelInput.visible) return;
     // The laser owns pointing only while actively hitting an interactive target.
     // Holding the phone flat as a gamepad yields hover back to head gaze.
     if (shouldLaserOwnHomeHover(
@@ -3602,7 +3722,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         ? 'Elegir'
         : null;
     if (isLibraryMoveHandle) {
-      const moveHint = '✋ Mantén Pinch índice y arrastra para mover la pantalla';
+      const moveHint = 'Mantén Pinch o pulsa A para mover la pantalla';
       if (_statusMessage != moveHint) {
         setState(() => _statusMessage = moveHint);
       }
@@ -3684,6 +3804,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   }
 
   void _onSelect(Node node) {
+    if (_libraryDrag.active || _panelInput.visible) return;
     if (_hasWorldModal) {
       _bindings.onSound?.call(VrHomeSound.click);
       _handleWorldModalSelect(node);
@@ -3708,7 +3829,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       if (_library!.isMoveHandle(node)) {
         setState(() {
           _statusMessage =
-              '✋ Mantén Pinch índice sobre esta barra para mover la pantalla 3D';
+              'Mantén Pinch o pulsa A sobre la barra para mover la pantalla 3D';
         });
         return;
       }
@@ -5034,6 +5155,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
   @override
   Widget build(BuildContext context) {
+    // In the headset, speech and the current actions already live on the NPC
+    // and its world panel. The console keeps its touch shortcuts and captions.
+    final flatConsole = vrHandheldConsoleMode.value;
     final content = PopScope(
       canPop: !_hasWorldModal,
       onPopInvokedWithResult: (didPop, _) {
@@ -5053,6 +5177,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                   scene: _scene,
                   rig: _rig,
                   arbiter: _arbiter,
+                  onWorldPanelVisibilityChanged: _onWorldPanelVisibilityChanged,
                   look: _currentLook,
                   quality: _qualityPreset,
                   enableHandTracking: false,
@@ -5071,8 +5196,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                   showReticle:
                       _hudHidden &&
                       !_assistantCapturing &&
-                      !_isRemoteConnected &&
-                      !_arbiter.isGazeSuppressed,
+                      (_gamepadMotion.pointerActive ||
+                          (!_isRemoteConnected && !_arbiter.isGazeSuppressed)),
                   onQualityChanged: (preset) {
                     // The scene is the single owner of adaptive quality. Its
                     // initial callback may run during build.
@@ -5103,7 +5228,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                       : _onSelect,
                   enablePinchObjectGrab: true,
                   pinchGrabFilter: (node) =>
-                      (_library?.isMoveHandle(node) == true) ||
+                      (!_libraryDrag.active &&
+                          _library?.isMoveHandle(node) == true) ||
                       (_worldBuilder.interactiveProps?.ownsNode(node) ??
                           false) ||
                       identical(node, _npcEarGrabAnchor),
@@ -5133,13 +5259,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                 ),
 
               // 2. Single 2D preparation status, hidden while wearing the visor.
-              if (_homeSurfaceActive &&
+              if (flatConsole && _homeSurfaceActive &&
                   _hudHidden &&
                   _bindings.statusOverlayBuilder != null)
                 _bindings.statusOverlayBuilder!(context),
 
               // 2b. Discreet visionOS / Switch-style contextual action pill.
-              if (_homeSurfaceActive && !_hasWorldModal)
+              if (flatConsole && _homeSurfaceActive && !_hasWorldModal)
                 VrHomeNpcMicrophoneHud(
                   state: _npcMicrophone,
                   onFinish: _finishNpcMicrophone,

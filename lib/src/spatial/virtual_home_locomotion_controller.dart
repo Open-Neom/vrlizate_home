@@ -835,8 +835,13 @@ class VirtualHomeLocomotionController {
             normTitle == q ||
             (q.length >= 3 &&
                 (normTitle.contains(q) || q.contains(normTitle)))) {
+          // The wider museum marquee needs room in both eye frusta.
+          final distance = exhibit.retroDisplay == null ? 1.8 : 2.4;
           final dest =
-              nearestStandable(exhibit.x, exhibit.z + 1.8) ??
+              nearestStandable(
+                exhibit.x + sin(exhibit.yaw) * distance,
+                exhibit.z + cos(exhibit.yaw) * distance,
+              ) ??
               nearestStandable(exhibit.x, exhibit.z);
           if (dest != null) {
             return (

@@ -71,12 +71,33 @@ bool shouldLaserOwnHomeHover({
 /// Reserve these events before the scene interprets a generic primary action.
 class VrHomeGamepadPolicy {
   final List<bool> _held = List.filled(4, false);
+  final VrSpatialInputState motion = VrSpatialInputState();
+  final vm.Ray _ray = vm.Ray();
+
+  /// Borrowed for one selection. Reproject from the current head pose, even
+  /// when the controller has not moved since the previous frame.
+  vm.Ray? pointerRay(StereoHeadRig rig) {
+    if (motion.pointerSource != VrInputSource.gamepad) return null;
+    motion.writeRay(
+      _ray,
+      origin: rig.eyeCenter,
+      forward: rig.forward,
+      screenRight: rig.screenRight,
+      up: rig.up,
+    );
+    return _ray;
+  }
 
   VrHomeGamepadAction handle(VrInputEvent event) {
     if (event.source != VrInputSource.gamepad || event.handled) {
       return VrHomeGamepadAction.none;
     }
-    if (event.type == VrInputType.navigate) return VrHomeGamepadAction.none;
+    if (event.type == VrInputType.navigate ||
+        event.type == VrInputType.pointerMove) {
+      // The StereoSceneView also needs the pointer to draw its reticle.
+      motion.handleEvent(event);
+      return VrHomeGamepadAction.none;
+    }
     if (event.type == VrInputType.select || event.type == VrInputType.back) {
       event.consume();
       if (!event.active) return VrHomeGamepadAction.none;
@@ -122,7 +143,10 @@ class VrHomeGamepadPolicy {
               : VrHomeGamepadAction.primary);
   }
 
-  void reset() => _held.fillRange(0, _held.length, false);
+  void reset() {
+    _held.fillRange(0, _held.length, false);
+    motion.reset();
+  }
 }
 
 /// Resolves the same touch-pad direction as demos without publishing a second

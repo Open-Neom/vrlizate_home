@@ -239,11 +239,11 @@ class VrHomeEcosystemRoom {
     VrHomeEcosystemRoom(
       id: 'cyberneom',
       title: 'Cyberneom',
-      description: 'Santuario de meditación, eMudras y bienestar sonoro.',
+      description: 'Santuario de meditación, vMudras y bienestar sonoro.',
       accent: 0xFF8C3CB4,
       icon: VrHomeRoomIcon.spa,
       purpose: VrHomeRoomPurpose.meditation,
-      doorBadge: 'CYBERNEOM · BIENESTAR Y eMUDRAS',
+      doorBadge: 'CYBERNEOM · BIENESTAR Y vMudras',
     ),
     VrHomeEcosystemRoom(
       id: 'cinema',
