@@ -572,6 +572,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   bool _gamepadAttached = false;
   late final LaserPointerNode _laserPointer;
+  bool _gamepadLaserActive = false;
+  bool _gamepadTriggerVisualHeld = false;
+  vm.Ray? _lastGamepadLaserRay;
+  String? _lastLaserHoverKey;
 
   /// Farthest surface the laser reticle lands on; beyond it only the stub
   /// shows, as with an empty room on Quest.
@@ -776,6 +780,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       }
       if (event.source == VrInputSource.gamepad) {
         if (event.handled) return;
+        if (event.type == VrInputType.select ||
+            (event.type == VrInputType.trigger &&
+                (event.data?[VrGamepadDriver.buttonKey] == VrGamepadButton.r2 ||
+                    event.data?[VrGamepadDriver.buttonKey] == 'r2'))) {
+          _gamepadTriggerVisualHeld = event.active;
+        }
         final wasPointing = _gamepadMotion.pointerActive;
         final action = _homeGamepad.handle(event);
         if (wasPointing != _gamepadMotion.pointerActive && mounted) {
@@ -797,7 +807,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           case VrHomeGamepadAction.back:
             _handleBackAction();
           case VrHomeGamepadAction.primary:
-            final ray = _homeGamepad.pointerRay(_rig);
+            final ray = _lastGamepadLaserRay ?? _homeGamepad.pointerRay(_rig);
             if (ray != null) {
               _selectPointedRay(ray, gamepad: true);
             } else if (_hasWorldModal) {
@@ -1336,24 +1346,16 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           ? _worldModalOwnsInteractiveNode
           : _homeRaycastCandidate,
     );
-    // The physical button edge has already been consumed. Resolve a direct
-    // hit before proximity hints and never fall back to a different gaze target.
-    if (gamepad && hit != null) {
-      if (_worldBuilder.blocksPointer(hit.node)) return;
-      if (_hasWorldModal) {
-        _handleWorldModalSelect(hit.node);
-      } else if (!_grabLibrary(hit.node, VrInputSource.gamepad)) {
-        _onSelect(hit.node);
-      }
-      return;
-    }
+    final hitInteractive =
+        hit != null && !_worldBuilder.blocksPointer(hit.node);
     final tappedNpc = (!_hasWorldModal && _bindings.onNpcAction != null)
-        ? _worldBuilder.findFocusedVisitor(
-            ray.origin,
-            ray.direction,
-            maxDistance: 4.2,
-            minForwardDot: 0.88,
-          )
+        ? (_worldBuilder.pickVisitorPart(ray: ray)?.visitor ??
+              _worldBuilder.findFocusedVisitor(
+                ray.origin,
+                ray.direction,
+                maxDistance: 5.5,
+                minForwardDot: 0.90,
+              ))
         : null;
     final tappedNpcDist = tappedNpc == null
         ? double.infinity
@@ -1361,7 +1363,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             math.pow(tappedNpc.x - ray.origin.x, 2) +
                 math.pow(tappedNpc.z - ray.origin.z, 2),
           );
-    if (tappedNpc != null && (hit == null || tappedNpcDist < hit.distance)) {
+    if (tappedNpc != null &&
+        (hit == null || tappedNpcDist <= hit.distance + 0.35)) {
       if (!gamepad) _markHomeTouch();
       _engageNativeNpcBubble(tappedNpc);
       return;
@@ -1370,7 +1373,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       HomeInteractiveSeat? tappedSeat;
       var tappedSeatDist = double.infinity;
       for (final seat in _worldBuilder.ecosystemLayout.seats) {
-        final d = seat.rayIntersects(ray.origin, ray.direction, maxDistance: 4.2);
+        final d = seat.rayIntersects(ray.origin, ray.direction, maxDistance: 5.0);
         if (d != null && d < tappedSeatDist) {
           tappedSeatDist = d;
           tappedSeat = seat;
@@ -1385,14 +1388,25 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         return;
       }
     }
-    if (hit != null && !_worldBuilder.blocksPointer(hit.node)) {
-      if (!gamepad) _markHomeTouch();
+    // The physical button edge has already been consumed. Resolve a direct
+    // hit before proximity hints and never fall back to a different gaze target.
+    if (gamepad) {
+      if (!hitInteractive) return;
+      if (_hasWorldModal) {
+        _handleWorldModalSelect(hit.node);
+      } else if (!_grabLibrary(hit.node, VrInputSource.gamepad)) {
+        _onSelect(hit.node);
+      }
+      return;
+    }
+    if (hitInteractive) {
+      _markHomeTouch();
       if (_hasWorldModal) {
         _handleWorldModalSelect(hit.node);
       } else {
         _onSelect(hit.node);
       }
-    } else if (!gamepad && !vrHandheldConsoleMode.value &&
+    } else if (!vrHandheldConsoleMode.value &&
         shouldRevealHomePreparationOnMiss(
           controlsHidden: _hudHidden,
           hasWorldModal: _hasWorldModal,
@@ -1594,7 +1608,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _ when _hoveredAction == 'Mover 3D' => 'Mover 3D',
       (_, final resolved?) => resolved.primaryActionLabel,
       _ when library && _libraryDpadFocusActive => 'Elegir',
-      _ when _remoteLaserMode && _remoteLaserHitsTarget =>
+      _ when (_remoteLaserMode || _gamepadLaserActive) && _remoteLaserHitsTarget =>
         _hoveredAction ?? 'Elegir',
       _ when npcId != null && VrHomePlazaTutorial.isGuide(npcId) =>
         _nativeTalkingNpc?.id == npcId
@@ -1883,7 +1897,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         _arbiter.release(event);
 
         final backPressed = state.btnB || state.isActionPressed;
-        final primaryPressed = state.btnA;
+        final primaryPressed =
+            state.btnA || (laserMode && state.isTriggerPressed);
         final lrChord =
             (state.btnL && state.btnR) || (state.btnZL && state.btnZR);
         // L is reserved globally for WordSphere and R for Menú General VRlizate.
@@ -1933,7 +1948,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             }
           }
         }
-        if (!_hasWorldModal && state.btnZR && !_remoteJumpDown && !lrChord) {
+        if (!_hasWorldModal &&
+            state.btnZR &&
+            !state.laserSlideActive &&
+            !_remoteJumpDown &&
+            !lrChord) {
           if (_locomotion.triggerHop()) {
             _bindings.onSound?.call(VrHomeSound.hover);
           }
@@ -2107,6 +2126,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _bindings.onSuspend?.call();
     _remotePointer.reset();
     _homeGamepad.reset();
+    _gamepadLaserActive = false;
+    _gamepadTriggerVisualHeld = false;
+    _lastGamepadLaserRay = null;
+    _lastLaserHoverKey = null;
+    _laserPointer.visible = false;
+    _laserPointer.setLaserBeamActive(false);
+    _laserPointer.setHoveringInteractive(false);
     _swimMoveX = 0.0;
     _swimMoveY = 0.0;
     _mudraLookX = 0.0;
@@ -3329,27 +3355,32 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
 
     // 2. Static rooms and world-locked UI feedback.
     if (_npcChanges == null) _syncNpcMicrophone();
-    final focusedNpcNow = (!_hasWorldModal && _bindings.onNpcAction != null)
+    final focusedNpcNow =
+        (!_hasWorldModal && !_gamepadLaserActive && _bindings.onNpcAction != null)
         ? _findNativeFocusedNpc()
         : null;
-    final nextFocusedNpcId = focusedNpcNow?.id;
-    if (nextFocusedNpcId != _focusedNpcId) {
-      _focusedNpcId = nextFocusedNpcId;
-      if (focusedNpcNow != null && mounted) {
-        final hint =
-            '${focusedNpcNow.displayName} · X: ${_npcVoiceAction(focusedNpcNow.id).caption} · Y: Otra idea';
-        if (_statusMessage != hint) {
-          _batchUi(() => _statusMessage = hint);
+    if (!_gamepadLaserActive) {
+      final nextFocusedNpcId = focusedNpcNow?.id;
+      if (nextFocusedNpcId != _focusedNpcId) {
+        _focusedNpcId = nextFocusedNpcId;
+        if (focusedNpcNow != null && mounted) {
+          final hint =
+              '${focusedNpcNow.displayName} · X: ${_npcVoiceAction(focusedNpcNow.id).caption} · Y: Otra idea';
+          if (_statusMessage != hint) {
+            _batchUi(() => _statusMessage = hint);
+          }
         }
       }
     }
     // Continuous object-type & interaction detection (shared by button A,
     // bottom contextual pill, and primary-action dispatch).
-    final focusedSeatHit = !_hasWorldModal
-        ? _findFocusedSeatWithDistance()
-        : null;
-    _focusedSeat = focusedSeatHit?.seat;
-    _focusedSeatDistance = focusedSeatHit?.distance;
+    if (!_gamepadLaserActive) {
+      final focusedSeatHit = !_hasWorldModal
+          ? _findFocusedSeatWithDistance()
+          : null;
+      _focusedSeat = focusedSeatHit?.seat;
+      _focusedSeatDistance = focusedSeatHit?.distance;
+    }
     final activeRoom = _walkSpace.roomAt(_rig.eyeCenter.x, _rig.eyeCenter.z);
     _maybeEmitLocalPoseSample(activeRoom);
     if (_controllerRoomId != activeRoom?.id) {
@@ -3414,7 +3445,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             libraryInFront: libraryInFront,
             libraryDpadFocusActive: _libraryDpadFocusActive,
             libraryDistanceMeters: libraryDist,
-            remoteLaserOwnsTarget: _remoteLaserMode && _remoteLaserHitsTarget,
+            remoteLaserOwnsTarget:
+                (_remoteLaserMode || _gamepadLaserActive) &&
+                _remoteLaserHitsTarget,
             hoveredLaserAction: _hoveredAction,
             hitNode: hoveredNode,
             hitDistance: hoveredDist,
@@ -3488,11 +3521,66 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _library!.root.visible = !_hasWorldModal && !_libraryHiddenByUser;
     }
 
-    // 3. Update 3D Controller & Laser Pointer for 2nd Smartphone Remote Controller
-    if (_isRemoteConnected && !_panelInput.visible) {
+    // 3. Update 3D Controller & Full 3D Laser Beam (Physical Controller ZR
+    //    Laser OR 2nd Smartphone Remote Controller).
+    final gamepadLaserOn =
+        !_isRemoteConnected &&
+        !_panelInput.visible &&
+        !_assistantCapturing &&
+        _gamepadMotion.pointerActive &&
+        _gamepadMotion.pointerSource == VrInputSource.gamepad;
+    if (_gamepadLaserActive != gamepadLaserOn) {
+      _gamepadLaserActive = gamepadLaserOn;
+      if (!gamepadLaserOn) {
+        _lastGamepadLaserRay = null;
+        _lastLaserHoverKey = null;
+        _laserPointer.visible = false;
+        _laserPointer.setLaserBeamActive(false);
+        _laserPointer.setHoveringInteractive(false);
+        _laserPointer.setHit(point: null, eye: _rig.eyeCenter);
+        if (_remoteLaserHitsTarget) {
+          _batchUi(() => _remoteLaserHitsTarget = false);
+        }
+      }
+    }
+    if (gamepadLaserOn) {
+      final gRay = _homeGamepad.pointerRay(_rig);
+      if (gRay != null) {
+        final dir = gRay.direction.normalized();
+        final q = _quaternionFromForward(dir);
+        _laserPointer.rootNode.visible = true;
+        _laserPointer.controllerMeshNode.visible = false;
+        _laserPointer.visible = true;
+        _laserPointer.setLaserBeamActive(true);
+        final (laserOrigin, laserDir) = _laserPointer.update(
+          cameraRig: _rig.cameraRig,
+          orientation: q,
+          forwardDirection: dir,
+          isTriggerPressed: _gamepadTriggerVisualHeld,
+          dt: dt,
+        );
+        final castRay = vm.Ray.originDirection(laserOrigin, laserDir);
+        _lastGamepadLaserRay = castRay;
+        final surface = _scene.raycast(
+          castRay,
+          maxDistance: _laserReticleRange,
+        );
+        _laserPointer.setHit(
+          point: surface?.worldPoint,
+          normal: surface?.worldNormal,
+          eye: _rig.eyeCenter,
+        );
+        _checkLaserIntersection(
+          laserOrigin,
+          laserDir,
+          surfaceHitDistance: surface?.distance,
+        );
+      }
+    } else if (_isRemoteConnected && !_panelInput.visible) {
       final state = _remoteController.latestState;
       final hasLaserAim =
           state.laserX.abs() > 0.04 || state.laserY.abs() > 0.04;
+      _laserPointer.controllerMeshNode.visible = true;
       final isLaser = _syncRemotePointerFeedback(state);
       _laserPointer.setStickDeflection(
         hasLaserAim ? state.laserX : state.stickX,
@@ -3508,13 +3596,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         forwardDirection: _remotePointer.forward,
         // Acoustic echo range does not identify the other phone. Preserve
         // the 3DoF arm model until a calibrated optical mount supplies pose.
-        isTriggerPressed: state.btnA,
+        isTriggerPressed: state.btnA || state.isTriggerPressed,
         dt: dt,
       );
 
-      // Quest-style ray: the beam is only a short stub at the hand; the
-      // target is shown by a reticle on whatever surface the ray touches.
-      // The pointer's own meshes are not raycastable, so it never hits itself.
+      // Full continuous 3D laser beam extending from hand to the touched surface.
       if (isLaser) {
         final surface = _scene.raycast(
           vm.Ray.originDirection(laserOrigin, laserDir),
@@ -3525,12 +3611,18 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           normal: surface?.worldNormal,
           eye: _rig.eyeCenter,
         );
-        _checkLaserIntersection(laserOrigin, laserDir);
+        _checkLaserIntersection(
+          laserOrigin,
+          laserDir,
+          surfaceHitDistance: surface?.distance,
+        );
       } else {
         if (_remoteLaserHitsTarget) {
           _batchUi(() => _remoteLaserHitsTarget = false);
         }
         _modalLaserTarget = null;
+        _lastLaserHoverKey = null;
+        _laserPointer.setHoveringInteractive(false);
         _laserPointer.setHit(point: null, eye: _rig.eyeCenter);
         if (_modalLaserTriggerQueued) {
           _modalLaserTriggerQueued = false;
@@ -3540,7 +3632,17 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
   }
 
-  void _checkLaserIntersection(vm.Vector3 origin, vm.Vector3 dir) {
+  static vm.Quaternion _quaternionFromForward(vm.Vector3 forward) {
+    final w = 1.0 - forward.z;
+    if (w < 1e-8) return vm.Quaternion(1, 0, 0, 0);
+    return vm.Quaternion(forward.y, -forward.x, 0, w)..normalize();
+  }
+
+  void _checkLaserIntersection(
+    vm.Vector3 origin,
+    vm.Vector3 dir, {
+    double? surfaceHitDistance,
+  }) {
     if (_hasWorldModal) {
       final hit = _worldModalReady
           ? _scene.raycast(
@@ -3550,6 +3652,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           : null;
       _modalLaserTarget = hit?.node;
       final target = _modalLaserTarget;
+      _laserPointer.setHoveringInteractive(target != null);
       if (_remoteLaserHitsTarget != (target != null)) {
         _batchUi(() => _remoteLaserHitsTarget = target != null);
       }
@@ -3568,53 +3671,155 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
 
     if (_library != null || _worldBuilder.pedestals.isEmpty) {
-      final hit = _scene.raycast(
-        vm.Ray.originDirection(origin, dir),
-        where: _homeRaycastCandidate,
-      );
+      final castRay = vm.Ray.originDirection(origin, dir);
+      final hit = _scene.raycast(castRay, where: _homeRaycastCandidate);
       final interactiveNode =
           (hit != null && !_worldBuilder.blocksPointer(hit.node))
           ? hit.node
           : null;
-      if (_remoteLaserHitsTarget != (interactiveNode != null)) {
-        _batchUi(() => _remoteLaserHitsTarget = interactiveNode != null);
-      }
-      _hoveredAction = interactiveNode == null
-          ? null
-          : _library?.isMoveHandle(interactiveNode) == true
-          ? 'Mover 3D'
-          : _worldBuilder.roomFor(interactiveNode) != null
-          ? 'Entrar'
-          : _worldBuilder.exhibitFor(interactiveNode) != null
-          ? 'Abrir'
-          : 'Elegir';
-      if (interactiveNode != null) {
-        _library?.hover(interactiveNode);
-        final room = _worldBuilder.roomFor(interactiveNode);
-        if (room != null) _announceRoom(room);
-        final exhibit = _worldBuilder.exhibitFor(interactiveNode);
-        if (exhibit != null) {
-          final message = '${exhibit.title} · A: abrir experiencia';
-          if (_statusMessage != message) {
-            _batchUi(() => _statusMessage = message);
+      final blockerDist = hit?.distance ?? surfaceHitDistance ?? double.infinity;
+
+      // Also raycast nearby NPC visitors & interactive seats around the user so
+      // pointing the 3D laser beam at ANY character or bench highlights them!
+      final laserNpcHit = _bindings.onNpcAction != null
+          ? _worldBuilder.pickVisitorPart(ray: castRay)
+          : null;
+      final laserNpc = laserNpcHit?.visitor ??
+          (_bindings.onNpcAction != null
+              ? _worldBuilder.findFocusedVisitor(
+                  origin,
+                  dir,
+                  maxDistance: 5.5,
+                  minForwardDot: 0.93,
+                )
+              : null);
+      final laserNpcDist = laserNpc == null
+          ? double.infinity
+          : (laserNpcHit != null
+                ? origin.distanceTo(laserNpcHit.hitPoint)
+                : math.sqrt(
+                    math.pow(laserNpc.x - origin.x, 2) +
+                        math.pow(laserNpc.z - origin.z, 2),
+                  ));
+      final npcHitCloser =
+          laserNpc != null && laserNpcDist <= blockerDist + 0.35;
+
+      HomeInteractiveSeat? laserSeat;
+      var laserSeatDist = double.infinity;
+      if (_seatedSeat == null && !npcHitCloser && interactiveNode == null) {
+        for (final seat in _worldBuilder.ecosystemLayout.seats) {
+          final d = seat.rayIntersects(origin, dir, maxDistance: 5.0);
+          if (d != null && d < laserSeatDist) {
+            laserSeatDist = d;
+            laserSeat = seat;
           }
         }
       }
+      final seatHitCloser =
+          laserSeat != null && laserSeatDist <= blockerDist + 0.35;
+
+      final prop = interactiveNode == null
+          ? null
+          : _worldBuilder.interactiveProps?.itemForNode(interactiveNode);
+      final room = interactiveNode == null
+          ? null
+          : _worldBuilder.roomFor(interactiveNode);
+      final exhibit = interactiveNode == null
+          ? null
+          : _worldBuilder.exhibitFor(interactiveNode);
+      final hasAnyInteractive =
+          interactiveNode != null || npcHitCloser || seatHitCloser;
+
+      _laserPointer.setHoveringInteractive(hasAnyInteractive);
+      if (_remoteLaserHitsTarget != hasAnyInteractive) {
+        _batchUi(() => _remoteLaserHitsTarget = hasAnyInteractive);
+      }
+
+      String? hoverKey;
+      if (npcHitCloser) {
+        _hoveredNode = null;
+        _hoveredRoom = null;
+        _hoveredExhibit = null;
+        _hoveredLibrary = false;
+        _focusedNpcId = laserNpc.id;
+        _hoveredAction = 'Hablar';
+        hoverKey = 'npc:${laserNpc.id}';
+        final message = '🎯 ${laserNpc.displayName} · A o R: Hablar';
+        if (_statusMessage != message) {
+          _batchUi(() => _statusMessage = message);
+        }
+      } else if (interactiveNode != null) {
+        _hoveredNode = interactiveNode;
+        _hoveredRoom = room;
+        _hoveredExhibit = exhibit;
+        _hoveredLibrary = _library?.owns(interactiveNode) == true;
+        _hoveredHitDistance = hit?.distance;
+        _hoveredAction = _library?.isMoveHandle(interactiveNode) == true
+            ? 'Mover 3D'
+            : room != null
+            ? 'Entrar'
+            : exhibit != null
+            ? 'Abrir'
+            : prop != null
+            ? 'Interactuar'
+            : 'Elegir';
+        _library?.hover(interactiveNode);
+        if (room != null) {
+          hoverKey = 'room:${room.id}';
+          _announceRoom(room);
+        } else if (exhibit != null) {
+          hoverKey = 'exhibit:${exhibit.demoId}';
+          final message = '🎯 ${exhibit.title} · A o R: abrir experiencia';
+          if (_statusMessage != message) {
+            _batchUi(() => _statusMessage = message);
+          }
+        } else if (prop != null) {
+          hoverKey = 'prop:${prop.id}';
+          final message = '🎯 ${prop.displayName} · A o R: interactuar';
+          if (_statusMessage != message) {
+            _batchUi(() => _statusMessage = message);
+          }
+        } else {
+          hoverKey = 'node:${interactiveNode.name}';
+        }
+      } else if (seatHitCloser) {
+        _hoveredNode = null;
+        _hoveredRoom = null;
+        _hoveredExhibit = null;
+        _hoveredLibrary = false;
+        _focusedSeat = laserSeat;
+        _focusedSeatDistance = laserSeatDist;
+        _hoveredAction = 'Sentarse';
+        hoverKey = 'seat:${laserSeat.label}';
+        final message = '🎯 ${laserSeat.label} · A o R: Sentarse';
+        if (_statusMessage != message) {
+          _batchUi(() => _statusMessage = message);
+        }
+      } else {
+        _hoveredNode = null;
+        _hoveredRoom = null;
+        _hoveredExhibit = null;
+        _hoveredLibrary = false;
+        _hoveredAction = null;
+      }
+
+      if (hoverKey != null && hoverKey != _lastLaserHoverKey) {
+        _lastLaserHoverKey = hoverKey;
+        HapticFeedback.selectionClick();
+      } else if (hoverKey == null) {
+        _lastLaserHoverKey = null;
+      }
+
       if (_modalLaserTriggerQueued) {
         _modalLaserTriggerQueued = false;
-        final laserNpc = (interactiveNode == null && _bindings.onNpcAction != null)
-            ? _worldBuilder.findFocusedVisitor(
-                origin,
-                dir,
-                maxDistance: 4.5,
-                minForwardDot: 0.88,
-              )
-            : null;
-        if (_grabLibrary(interactiveNode, VrInputSource.remotePhone)) return;
-        if (interactiveNode != null) {
-          _onSelect(interactiveNode);
-        } else if (laserNpc != null) {
+        if (npcHitCloser) {
           _engageNativeNpcBubble(laserNpc);
+        } else if (_grabLibrary(interactiveNode, VrInputSource.remotePhone)) {
+          return;
+        } else if (interactiveNode != null) {
+          _onSelect(interactiveNode);
+        } else if (seatHitCloser) {
+          _sitOnSeat(laserSeat);
         } else {
           _handleRemoteTrigger();
         }
@@ -3639,13 +3844,14 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
 
     if (closestPedestal != null) {
+      _laserPointer.setHoveringInteractive(true);
       if (_hoveredPedestal != closestPedestal) {
         _bindings.onSound?.call(VrHomeSound.hover);
         _batchUi(() {
           _hoveredPedestal = closestPedestal;
           _hoveredWaypoint = null;
           _statusMessage =
-              '🎯 Láser: ${closestPedestal!.title} (Presiona Gatillo)';
+              '🎯 Láser: ${closestPedestal!.title} (Pulsa A o R)';
         });
         HapticFeedback.selectionClick();
       }
@@ -3669,20 +3875,24 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
 
     if (closestWp != null) {
+      _laserPointer.setHoveringInteractive(true);
       if (_hoveredWaypoint != closestWp) {
         _batchUi(() {
           _hoveredWaypoint = closestWp;
           _hoveredPedestal = null;
           _statusMessage =
-              '🎯 Láser: ${closestWp!.name} (Presiona Gatillo para saltar)';
+              '🎯 Láser: ${closestWp!.name} (Pulsa A o R para saltar)';
         });
         HapticFeedback.selectionClick();
       }
-    } else if (_hoveredWaypoint != null || _hoveredPedestal != null) {
-      _batchUi(() {
-        _hoveredWaypoint = null;
-        _hoveredPedestal = null;
-      });
+    } else {
+      _laserPointer.setHoveringInteractive(false);
+      if (_hoveredWaypoint != null || _hoveredPedestal != null) {
+        _batchUi(() {
+          _hoveredWaypoint = null;
+          _hoveredPedestal = null;
+        });
+      }
     }
   }
 
@@ -3740,11 +3950,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (_libraryDrag.active || _panelInput.visible) return;
     // The laser owns pointing only while actively hitting an interactive target.
     // Holding the phone flat as a gamepad yields hover back to head gaze.
-    if (shouldLaserOwnHomeHover(
-      isRemoteConnected: _isRemoteConnected,
-      remoteLaserMode: _remoteLaserMode,
-      remoteLaserHitsTarget: _remoteLaserHitsTarget,
-    )) {
+    if (_gamepadLaserActive ||
+        shouldLaserOwnHomeHover(
+          isRemoteConnected: _isRemoteConnected,
+          remoteLaserMode: _remoteLaserMode,
+          remoteLaserHitsTarget: _remoteLaserHitsTarget,
+        )) {
       return;
     }
     if (_hasWorldModal) {
@@ -3888,6 +4099,16 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         return;
       }
       _openDemoById(exhibit.demoId, exhibit.title);
+      return;
+    }
+    final prop = _worldBuilder.interactiveProps?.itemForNode(node);
+    if (prop != null) {
+      prop.triggerSecondaryAction();
+      HapticFeedback.mediumImpact();
+      _batchUi(() {
+        _statusMessage =
+            '✨ Láser · ${prop.displayName} brilla y gira en tu plaza';
+      });
       return;
     }
     if (_library != null) {
@@ -5261,7 +5482,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                 showReticle:
                     hudHidden &&
                     !assistantCapturing &&
-                    (pointerActive || (!isRemoteConnected && !gazeSuppressed)),
+                    ((pointerActive && !_gamepadLaserActive) ||
+                        (!isRemoteConnected && !gazeSuppressed)),
+                showGamepadLaserBeam: false,
                 onQualityChanged: (preset) {
                   // The scene is the single owner of adaptive quality. Its
                   // initial callback may run during build.

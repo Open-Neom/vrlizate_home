@@ -33,17 +33,22 @@ class LaserPointerNode {
   final Node pointerDotNode;
 
   final List<PhysicallyBasedMaterial> _stubMats;
+  final PhysicallyBasedMaterial _beamCoreMat;
+  final PhysicallyBasedMaterial _beamGlowMat;
+  final Node _beamLineNode;
   final PhysicallyBasedMaterial _dotMat;
   final PhysicallyBasedMaterial _stickMat;
   final VrControllerArmModel _armModel = VrControllerArmModel();
   final vm.Vector3 _handPosition = vm.Vector3.zero();
 
-  /// Visible length of the stub leaving the controller.
+  /// Visible length of the near-hand emitter segments.
   static const double stubLength = 0.42;
 
-  /// Alpha of each stub segment, hand → tip: the stub dissolves, it does not
-  /// end with a cut.
+  /// Alpha of each near-hand segment, hand → beam.
   static const List<double> stubSegmentAlphas = [0.95, 0.55, 0.22];
+
+  /// Forward offset from hand origin where the continuous laser beam starts.
+  static const double beamStartOffset = 0.04;
 
   /// Reticle radius per meter of distance (≈ 0.7° of visual angle).
   static const double reticleRadiusPerMeter = 0.012;
@@ -53,6 +58,9 @@ class LaserPointerNode {
   /// Trigger-held shrink factor: the press is visible at the target.
   static const double reticlePressedScale = 0.7;
 
+  /// Hover scale factor when the laser touches an interactive object.
+  static const double reticleHoverScale = 1.22;
+
   /// Below this |normal · toViewer| the surface is seen edge-on and the
   /// reticle faces the viewer instead, so it never collapses to a line.
   static const double reticleGrazingCosine = 0.35;
@@ -60,15 +68,18 @@ class LaserPointerNode {
   /// Lift off the surface to avoid z-fighting with what it sits on.
   static const double reticleSurfaceOffset = 0.006;
 
-  /// Historical beam length, retained for callers that used it as a default
-  /// pointing range. The rendered stub is [stubLength].
+  /// Default pointing length of the full 3D laser line when aiming into open space.
   static const double beamLength = 7.0;
 
   bool _beamActive = true;
   bool _visible = false;
   bool _hasHit = false;
   bool _triggerHeld = false;
+  bool _hoveringInteractive = false;
+  double _currentBeamLength = beamLength;
   bool get visible => _visible;
+  bool get isHoveringInteractive => _hoveringInteractive;
+  double get currentBeamLength => _currentBeamLength;
   set visible(bool value) {
     _visible = value;
     rootNode.localTransform = value
@@ -89,11 +100,19 @@ class LaserPointerNode {
     required this.laserBeamNode,
     required this.pointerDotNode,
     required List<PhysicallyBasedMaterial> stubMats,
+    required PhysicallyBasedMaterial beamCoreMat,
+    required PhysicallyBasedMaterial beamGlowMat,
+    required Node beamLineNode,
     required PhysicallyBasedMaterial dotMat,
     required PhysicallyBasedMaterial stickMat,
   }) : _stubMats = stubMats,
+       _beamCoreMat = beamCoreMat,
+       _beamGlowMat = beamGlowMat,
+       _beamLineNode = beamLineNode,
        _dotMat = dotMat,
-       _stickMat = stickMat;
+       _stickMat = stickMat {
+    _applyBeamLength(beamLength);
+  }
 
   /// Factory constructor initializing meshes and materials.
   factory LaserPointerNode() {
@@ -370,7 +389,9 @@ class LaserPointerNode {
       ..add(joystickKnob)
       ..add(lookKnob);
 
-    // 2. Fading stub: three translucent emissive segments along −Z.
+    // 2. Full continuous 3D Laser Beam Line (luminous inner core + soft cyan
+    //    volumetric glow sheath) extending dynamically from the hand tip to the
+    //    exact hit surface, plus near-hand emitter segments.
     final stubRoot = Node(name: 'remote_laser_beam')..raycastable = false;
     final stubMats = <PhysicallyBasedMaterial>[];
     final segment = stubLength / stubSegmentAlphas.length;
@@ -387,8 +408,8 @@ class LaserPointerNode {
             name: 'remote_laser_stub_$i',
             mesh: Mesh(
               CylinderGeometry(
-                bottomRadius: 0.0032 * (0.6 + 0.4 * taper),
-                topRadius: 0.0026 * (0.5 + 0.5 * taper),
+                bottomRadius: 0.0036 * (0.6 + 0.4 * taper),
+                topRadius: 0.0028 * (0.5 + 0.5 * taper),
                 height: segment,
               ),
               mat,
@@ -397,9 +418,57 @@ class LaserPointerNode {
           ..localTransform = (vm.Matrix4.translation(
             vm.Vector3(0, 0, -(i + 0.5) * segment),
           )..rotateX(math.pi / 2))
-          ..raycastable = false,
+          ..raycastable = false
+          ..shadowCastingMode = ShadowCastingMode.off,
       );
     }
+
+    final beamCoreMat = PhysicallyBasedMaterial()
+      ..baseColorFactor = vm.Vector4(0.72, 1.0, 1.0, 0.96)
+      ..emissiveFactor = vm.Vector4(0.35, 1.15, 1.35, 1.0)
+      ..roughnessFactor = 0.0
+      ..alphaMode = AlphaMode.blend;
+    final beamGlowMat = PhysicallyBasedMaterial()
+      ..baseColorFactor = vm.Vector4(0.0, 0.92, 1.0, 0.34)
+      ..emissiveFactor = vm.Vector4(0.0, 0.95, 1.15, 1.0)
+      ..roughnessFactor = 0.05
+      ..alphaMode = AlphaMode.blend;
+
+    final beamLineNode = Node(name: 'remote_laser_line')
+      ..raycastable = false
+      ..add(
+        Node(
+            name: 'remote_laser_core',
+            mesh: Mesh(
+              CylinderGeometry(
+                bottomRadius: 0.0022,
+                topRadius: 0.0016,
+                height: 1.0,
+              ),
+              beamCoreMat,
+            ),
+          )
+          ..localTransform = (vm.Matrix4.identity()..rotateX(math.pi / 2))
+          ..raycastable = false
+          ..shadowCastingMode = ShadowCastingMode.off,
+      )
+      ..add(
+        Node(
+            name: 'remote_laser_glow',
+            mesh: Mesh(
+              CylinderGeometry(
+                bottomRadius: 0.0054,
+                topRadius: 0.0038,
+                height: 1.0,
+              ),
+              beamGlowMat,
+            ),
+          )
+          ..localTransform = (vm.Matrix4.identity()..rotateX(math.pi / 2))
+          ..raycastable = false
+          ..shadowCastingMode = ShadowCastingMode.off,
+      );
+    stubRoot.add(beamLineNode);
 
     // 3. Surface reticle: a unit disc (radius 1, wafer thin), scaled per hit.
     final dotMat = PhysicallyBasedMaterial()
@@ -435,6 +504,9 @@ class LaserPointerNode {
       laserBeamNode: stubRoot,
       pointerDotNode: reticle,
       stubMats: stubMats,
+      beamCoreMat: beamCoreMat,
+      beamGlowMat: beamGlowMat,
+      beamLineNode: beamLineNode,
       dotMat: dotMat,
       stickMat: stickMat,
     );
@@ -468,13 +540,82 @@ class LaserPointerNode {
     );
   }
 
-  /// Places the reticle on the surface the ray touches, or hides it.
-  ///
-  /// [point] and [normal] are world space (the normal facing the ray origin,
-  /// as `SceneRaycastHit.worldNormal` reports); [eye] is the viewer's eye
-  /// center, used for the constant angular size and the grazing fallback.
-  /// Call after [update] each frame so the reticle is expressed in the
-  /// controller's current frame.
+  /// Highlights the laser beam in vivid emerald-mint when pointing at an
+  /// interactive object around the user (exhibit, portal, NPC, seat, prop, UI).
+  void setHoveringInteractive(bool hovering) {
+    if (_hoveringInteractive == hovering) return;
+    _hoveringInteractive = hovering;
+    _syncBeamColors();
+  }
+
+  /// Computes the rendered 3D laser beam length from [origin] to [hitPoint],
+  /// falling back to [defaultLength] when pointing into open space.
+  static double computeBeamLength({
+    required vm.Vector3 origin,
+    required vm.Vector3? hitPoint,
+    double defaultLength = beamLength,
+  }) {
+    if (hitPoint == null) return defaultLength;
+    final dist = (hitPoint - origin).length;
+    if (!dist.isFinite) return defaultLength;
+    return (dist - beamStartOffset).clamp(0.12, 18.0);
+  }
+
+  void _applyBeamLength(double lengthMeters) {
+    final clamped = lengthMeters.isFinite
+        ? lengthMeters.clamp(0.12, 18.0)
+        : beamLength;
+    _currentBeamLength = clamped;
+    _beamLineNode.localTransform =
+        vm.Matrix4.translation(
+          vm.Vector3(0, 0, -(beamStartOffset + clamped * 0.5)),
+        )..scaleByVector3(vm.Vector3(1.0, 1.0, clamped));
+  }
+
+  void _syncBeamColors() {
+    for (var i = 0; i < _stubMats.length; i++) {
+      final alpha = stubSegmentAlphas[i];
+      if (_triggerHeld) {
+        _stubMats[i].emissiveFactor = vm.Vector4(1.0, 0.12, 0.65, 1.0);
+        _stubMats[i].baseColorFactor = vm.Vector4(1.0, 0.22, 0.72, alpha);
+      } else if (_hoveringInteractive) {
+        _stubMats[i].emissiveFactor = vm.Vector4(0.18, 1.05, 0.78, 1.0);
+        _stubMats[i].baseColorFactor = vm.Vector4(0.24, 1.0, 0.80, alpha);
+      } else {
+        _stubMats[i].emissiveFactor = vm.Vector4(0.0, 0.95, 1.0, 1.0);
+        _stubMats[i].baseColorFactor = vm.Vector4(0.0, 0.95, 1.0, alpha);
+      }
+    }
+    if (_triggerHeld) {
+      _beamCoreMat.baseColorFactor = vm.Vector4(1.0, 0.72, 0.92, 0.98);
+      _beamCoreMat.emissiveFactor = vm.Vector4(1.4, 0.25, 0.88, 1.0);
+      _beamGlowMat.baseColorFactor = vm.Vector4(1.0, 0.20, 0.72, 0.42);
+      _beamGlowMat.emissiveFactor = vm.Vector4(1.15, 0.18, 0.75, 1.0);
+      _dotMat.emissiveFactor = vm.Vector4(1.5, 0.2, 0.8, 1.0);
+      _dotMat.baseColorFactor = vm.Vector4(1.0, 0.6, 0.9, 0.95);
+      _stickMat.emissiveFactor = vm.Vector4(1.0, 0.2, 0.8, 1.0);
+    } else if (_hoveringInteractive) {
+      _beamCoreMat.baseColorFactor = vm.Vector4(0.76, 1.0, 0.92, 0.98);
+      _beamCoreMat.emissiveFactor = vm.Vector4(0.28, 1.35, 0.96, 1.0);
+      _beamGlowMat.baseColorFactor = vm.Vector4(0.16, 1.0, 0.78, 0.40);
+      _beamGlowMat.emissiveFactor = vm.Vector4(0.18, 1.15, 0.85, 1.0);
+      _dotMat.emissiveFactor = vm.Vector4(0.32, 1.5, 1.1, 1.0);
+      _dotMat.baseColorFactor = vm.Vector4(0.62, 1.0, 0.88, 0.98);
+      _stickMat.emissiveFactor = vm.Vector4(0.12, 0.85, 0.68, 1.0);
+    } else {
+      _beamCoreMat.baseColorFactor = vm.Vector4(0.72, 1.0, 1.0, 0.96);
+      _beamCoreMat.emissiveFactor = vm.Vector4(0.35, 1.15, 1.35, 1.0);
+      _beamGlowMat.baseColorFactor = vm.Vector4(0.0, 0.92, 1.0, 0.34);
+      _beamGlowMat.emissiveFactor = vm.Vector4(0.0, 0.95, 1.15, 1.0);
+      _dotMat.emissiveFactor = vm.Vector4(0.2, 1.2, 1.5, 1.0);
+      _dotMat.baseColorFactor = vm.Vector4(0.6, 1.0, 1.0, 0.95);
+      _stickMat.emissiveFactor = vm.Vector4(0.0, 0.4, 0.8, 1.0);
+    }
+  }
+
+  /// Places the reticle on the surface the ray touches and scales the full
+  /// 3D laser beam line to terminate cleanly at the hit point (or [beamLength]
+  /// when pointing into open space).
   void setHit({
     required vm.Vector3? point,
     vm.Vector3? normal,
@@ -483,13 +624,23 @@ class LaserPointerNode {
     if (point == null || !_beamActive) {
       if (_hasHit) pointerDotNode.localTransform = _hidden.clone();
       _hasHit = false;
+      _applyBeamLength(beamLength);
       return;
     }
     _hasHit = true;
+    _applyBeamLength(
+      computeBeamLength(origin: _handPosition, hitPoint: point),
+    );
     final toViewer = eye - point;
     final distance = toViewer.length;
     final axis = reticleAxis(normal: normal, toViewer: toViewer);
-    final radius = reticleRadius(distance, pressed: _triggerHeld);
+    final baseRadius = reticleRadius(distance, pressed: _triggerHeld);
+    final radius = (_hoveringInteractive && !_triggerHeld)
+        ? (baseRadius * reticleHoverScale).clamp(
+            reticleMinRadius,
+            reticleMaxRadius,
+          )
+        : baseRadius;
     final world = reticleWorldTransform(
       point: point,
       axis: axis,
@@ -606,27 +757,9 @@ class LaserPointerNode {
       rootNode.localTransform = transform;
     }
 
-    // Trigger pulse: the stub, the reticle and the knob turn magenta/gold.
+    // Trigger pulse: the full laser line, reticle and knob flash magenta/emerald.
     _triggerHeld = isTriggerPressed;
-    for (var i = 0; i < _stubMats.length; i++) {
-      final alpha = stubSegmentAlphas[i];
-      if (isTriggerPressed) {
-        _stubMats[i].emissiveFactor = vm.Vector4(1.0, 0.1, 0.6, 1.0);
-        _stubMats[i].baseColorFactor = vm.Vector4(1.0, 0.2, 0.7, alpha);
-      } else {
-        _stubMats[i].emissiveFactor = vm.Vector4(0.0, 0.95, 1.0, 1.0);
-        _stubMats[i].baseColorFactor = vm.Vector4(0.0, 0.95, 1.0, alpha);
-      }
-    }
-    if (isTriggerPressed) {
-      _dotMat.emissiveFactor = vm.Vector4(1.5, 0.2, 0.8, 1.0);
-      _dotMat.baseColorFactor = vm.Vector4(1.0, 0.6, 0.9, 0.95);
-      _stickMat.emissiveFactor = vm.Vector4(1.0, 0.2, 0.8, 1.0);
-    } else {
-      _dotMat.emissiveFactor = vm.Vector4(0.2, 1.2, 1.5, 1.0);
-      _dotMat.baseColorFactor = vm.Vector4(0.6, 1.0, 1.0, 0.95);
-      _stickMat.emissiveFactor = vm.Vector4(0.0, 0.4, 0.8, 1.0);
-    }
+    _syncBeamColors();
 
     return (_handPosition, forwardDir);
   }
