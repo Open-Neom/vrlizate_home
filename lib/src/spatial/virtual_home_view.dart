@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:vrlizate_avatar/vrlizate_avatar.dart';
 import 'package:flutter/material.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart'
+    show VrDependencyBinder, VrTranslationRegistry;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -685,6 +687,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   @override
   void initState() {
     super.initState();
+    VrDependencyBinder.ensureNavigationRegistered();
+    VrHomeTranslationConstants.registerTranslations();
+    VrTranslationRegistry.ensureBaseLoaded();
     _currentLook = VirtualHomeWorldBuilder.defaultLookForTheme(widget.theme);
     _lookName = VirtualHomeWorldBuilder.defaultLookNameForTheme(widget.theme);
     _hudHidden = widget.startInHeadsetMode;

@@ -1,3 +1,6 @@
+import 'package:sint/sint.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart';
+
 /// Translation and user-facing copy constants for `vrlizate_home`.
 abstract final class VrHomeTranslationConstants {
   static const String brandTitle = 'VRlizate';
@@ -79,4 +82,94 @@ abstract final class VrHomeTranslationConstants {
   static const String optionsCalibrateLensesLabel = 'Calibrar lentes';
   static const String optionsMallPlazaLabel = 'Ir a Plaza Mall';
   static const String controllerMenuActionLabel = 'Menú / Opciones';
+
+  static const Map<String, String> esTranslations = <String, String>{
+    brandTitle: brandTitle,
+    heroHeadline: heroHeadline,
+    heroSubtitleVisorOnly: heroSubtitleVisorOnly,
+    heroSubtitleExploreAndVisor: heroSubtitleExploreAndVisor,
+    heroSubtitleAllModes: heroSubtitleAllModes,
+    openingSpaceLabel: openingSpaceLabel,
+    visorBadge: visorBadge,
+    visorTitle: visorTitle,
+    visorDescription: visorDescription,
+    visorAction: visorAction,
+    controllerBadge: controllerBadge,
+    controllerTitle: controllerTitle,
+    controllerDescription: controllerDescription,
+    controllerAction: controllerAction,
+    enterEcosystemHomeAction: enterEcosystemHomeAction,
+    resumeLastControllerAction: resumeLastControllerAction,
+    forgetPairingAction: forgetPairingAction,
+    twoPhonesSectionTitle: twoPhonesSectionTitle,
+    handheldBadge: handheldBadge,
+    handheldTitle: handheldTitle,
+    handheldDescription: handheldDescription,
+    handheldAction: handheldAction,
+    settingsBadge: settingsBadge,
+    settingsTitle: settingsTitle,
+    settingsDescription: settingsDescription,
+    optionsDockLabel: optionsDockLabel,
+    optionsPanelTitle: optionsPanelTitle,
+    optionsRecenterLabel: optionsRecenterLabel,
+    optionsSpatialSensorsLabel: optionsSpatialSensorsLabel,
+    optionsCastLabel: optionsCastLabel,
+    optionsPairLabel: optionsPairLabel,
+    optionsCalibrateLensesLabel: optionsCalibrateLensesLabel,
+    controllerMenuActionLabel: controllerMenuActionLabel,
+  };
+
+  static const Map<String, String> enTranslations = <String, String>{
+    brandTitle: 'VRlizate',
+    heroHeadline: 'Your space, your way',
+    heroSubtitleVisorOnly:
+        'Put on your visor and discover every app in its virtual room.',
+    heroSubtitleExploreAndVisor: 'Explore on your phone or enter with a visor.',
+    heroSubtitleAllModes:
+        'Choose a quick start: jump right in, visor with mutual QR, or joystick.',
+    openingSpaceLabel: 'Opening your space…',
+    visorBadge: 'VISOR · REQUEST QR',
+    visorTitle: 'Use as visor',
+    visorDescription:
+        'Ask the Joystick for a QR first to sync before entering.',
+    visorAction: 'Enter VRlizate Home',
+    controllerBadge: 'JOYSTICK · VR CONTROLLER',
+    controllerTitle: 'Use as controller',
+    controllerDescription:
+        'Scan the visor QR or reconnect your smartphone joystick.',
+    controllerAction: 'Scan QR / Connect controller',
+    enterEcosystemHomeAction: 'Enter my home',
+    resumeLastControllerAction: 'Resume last controller',
+    forgetPairingAction: 'Forget pairing',
+    twoPhonesSectionTitle: 'Using two phones',
+    handheldBadge: 'HANDHELD · 1 PHONE',
+    handheldTitle: 'Start right away',
+    handheldDescription:
+        'Handheld Steam Deck-style mode on 1 smartphone without a visor.',
+    handheldAction: 'Try without visor',
+    settingsBadge: 'SETTINGS · OPTIONS',
+    settingsTitle: 'Settings',
+    settingsDescription: 'Account and physical tracking.',
+    optionsDockLabel: 'Options',
+    optionsPanelTitle: 'VR OPTIONS & QUICK MENU',
+    optionsRecenterLabel: 'Recenter view',
+    optionsSpatialSensorsLabel: '3D Sensors',
+    optionsCastLabel: 'Share view',
+    optionsPairLabel: 'QR Controller',
+    optionsCalibrateLensesLabel: 'Calibrate lenses',
+    controllerMenuActionLabel: 'Menu / Options',
+  };
+
+  static void registerTranslations() {
+    VrTranslationRegistry.registerModule(
+      moduleId: 'vrlizate_home',
+      es: esTranslations,
+      en: enTranslations,
+    );
+  }
+
+  static String localized(String key) {
+    registerTranslations();
+    return key.tr;
+  }
 }

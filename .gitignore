@@ -7,3 +7,5 @@ example/build/
 example/macos/Flutter/ephemeral/
 example/macos/Pods/
 *.iml
+
+pubspec_overrides.yaml

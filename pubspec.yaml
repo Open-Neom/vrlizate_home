@@ -11,10 +11,13 @@ topics:
   - three-d
   - flutter
 environment:
-  sdk: ^3.10.8
-  flutter: '>=3.47.0'
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
 
 dependencies:
+  sint: ^2.4.0
+  vrlizate_commons: ^1.0.0
+  vrlizate_core: ^1.0.0
   vrlizate_avatar: ^1.0.0
   flutter:
     sdk: flutter

@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sint/sint.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart'
+    show VrDependencyBinder, VrTranslationRegistry;
 import 'package:vrlizate/vrlizate.dart'
     show VrSessionHost, VrWidgetSessionAdapter;
 import 'package:vrlizate_apps/vrlizate_apps.dart';
@@ -16,6 +19,8 @@ import 'package:vrlizate_joystick/vrlizate_joystick.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  VrDependencyBinder.ensureNavigationRegistered();
+  VrTranslationRegistry.ensureBaseLoaded();
   runApp(const HomeExample());
 }
 
@@ -32,14 +37,12 @@ Future<void> _openGardens(
 }) async {
   final package = await _gardensPackage();
   if (!context.mounted) return;
-  await Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '/experience/connected-gardens'),
-      builder: (_) => _WorldSession(
-        bundle: package.worldBundle!,
-        worldBuilder: worldBuilder,
-      ),
+  await Sint.to<void>(
+    () => _WorldSession(
+      bundle: package.worldBundle!,
+      worldBuilder: worldBuilder,
     ),
+    routeName: '/experience/connected-gardens',
   );
 }
 
@@ -56,14 +59,12 @@ Future<void> _openGallery(
 }) async {
   final package = await _galleryPackage();
   if (!context.mounted) return;
-  await Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '/experience/gallery'),
-      builder: (_) => _SceneSession(
-        bundle: package.sceneBundle!,
-        sceneBuilder: sceneBuilder,
-      ),
+  await Sint.to<void>(
+    () => _SceneSession(
+      bundle: package.sceneBundle!,
+      sceneBuilder: sceneBuilder,
     ),
+    routeName: '/experience/gallery',
   );
 }
 
@@ -126,7 +127,7 @@ class _HomeExampleState extends State<HomeExample> {
           builder: (context, theme, _) => VrHomeCatalog(
             theme: theme,
             onThemeChanged: _setTheme,
-            onBack: () => Navigator.pop(context),
+            onBack: () => Sint.pop(),
             items: [
               VrHomeCatalogItem(
                 id: 'connected-gardens',
@@ -171,7 +172,7 @@ class _HomeExampleState extends State<HomeExample> {
     final bindings = VrHomeSpatialBindings(
       catalog: _catalog,
       remoteController: _remote,
-      onExit: (context) => Navigator.of(context).maybePop(),
+      onExit: (context) => Sint.maybePop(),
       onLaunch: (context, item) => item.demoId == 'connected-gardens'
           ? _openGardens(context, worldBuilder: widget.worldBuilder)
           : _openGallery(context, sceneBuilder: widget.sceneBuilder),
@@ -408,14 +409,12 @@ class _ExamplePackageLibraryState extends State<_ExamplePackageLibrary>
       final package = await _library.load(item.key);
       if (!mounted || !_canContinue) return;
       if (package.kind == VrlzPackageKind.worlds) {
-        await Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: '/experience/worlds'),
-            builder: (_) => _WorldSession(
-              bundle: package.worldBundle!,
-              worldBuilder: widget.worldBuilder,
-            ),
+        await Sint.to<void>(
+          () => _WorldSession(
+            bundle: package.worldBundle!,
+            worldBuilder: widget.worldBuilder,
           ),
+          routeName: '/experience/worlds',
         );
         return;
       }
@@ -441,12 +440,9 @@ class _ExamplePackageLibraryState extends State<_ExamplePackageLibrary>
         );
       }
       if (!mounted || !_canContinue) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          settings: const RouteSettings(name: '/experience/package'),
-          builder: (_) =>
-              _SceneSession(bundle: bundle, sceneBuilder: widget.sceneBuilder),
-        ),
+      await Sint.to<void>(
+        () => _SceneSession(bundle: bundle, sceneBuilder: widget.sceneBuilder),
+        routeName: '/experience/package',
       );
     } catch (error) {
       if (mounted) {
@@ -596,7 +592,7 @@ class _SourceDialogState extends State<_SourceDialog> {
       );
       return;
     }
-    Navigator.of(context).pop(_SourceRequest(uri, catalog: _catalog));
+    Sint.pop(_SourceRequest(uri, catalog: _catalog));
   }
 
   @override
@@ -661,7 +657,7 @@ class _SourceDialogState extends State<_SourceDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => Sint.pop(),
         child: const Text('Cancelar'),
       ),
       FilledButton(
@@ -722,7 +718,7 @@ class _WorldSessionState extends State<_WorldSession> {
                 return VrlzWorldViewer(
                   bundle: widget.bundle,
                   saveStore: snapshot.data!,
-                  onExit: () => Navigator.of(context).pop(),
+                  onExit: () => Sint.pop(),
                 );
               }
               return Scaffold(

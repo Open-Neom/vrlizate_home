@@ -3,11 +3,13 @@ description: Independent host combining Home UI and VRLZ package discovery.
 publish_to: none
 version: 0.1.0+1
 environment:
-  sdk: ^3.10.8
-  flutter: '>=3.47.0'
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
 dependencies:
   flutter:
     sdk: flutter
+  sint: ^2.4.0
+  vrlizate_commons: ^1.0.0
   vrlizate_home:
     path: ../
   vrlizate_avatar: ^1.0.0

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'vr_home_ecosystem_room.dart';
 import 'vr_home_room_presentation.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart' show VrSintReactiveMixin;
 
 /// A null action requests the room's initial or refreshed presentation.
 typedef VrHomeRoomPresenter =
@@ -16,7 +17,7 @@ typedef VrHomeRoomPresenter =
 ///
 /// Closing or invalidating a request prevents its result from being displayed.
 /// The host remains responsible for cancelling work and revoking access itself.
-class VrHomeRoomController extends ChangeNotifier {
+class VrHomeRoomController extends ChangeNotifier with VrSintReactiveMixin {
   VrHomeRoomController({
     VrHomeRoomPresenter? callback,
     Listenable? roomChanges,
