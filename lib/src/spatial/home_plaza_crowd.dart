@@ -588,7 +588,7 @@ final class HomePlazaCrowd {
     if (roomTitle != null && roomTitle.trim().isNotEmpty) {
       return switch (index % 6) {
         0 => '¡Hola! El acceso a «$roomTitle» luce espectacular hoy.',
-        1 => 'Estaba admirando «$roomTitle»… vale mucho la pena entrar.',
+        1 => '«$roomTitle» está justo aquí al lado… vale mucho la pena entrar.',
         2 => '¿Ya probaste «$roomTitle»? Es de mis rincones favoritos aquí.',
         3 => 'Me encanta caminar por esta ala rumbo a «$roomTitle».',
         4 => 'Qué fluidez tiene este espacio cerca de «$roomTitle».',

@@ -11,7 +11,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_joystick/vrlizate_joystick.dart'
-    show VrHapticHand, VrHapticPattern, VrKs31Haptics;
+    show VrHapticHand, VrHapticPattern, VrKs31Haptics, VrMiniControllerSettings;
 import 'package:vrlizate_scene/vrlizate_scene.dart';
 import 'package:vrlizate/vrlizate.dart' show VrSpatialInputState;
 
@@ -1362,12 +1362,14 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         hit != null && !_worldBuilder.blocksPointer(hit.node);
     final tappedNpc = (!_hasWorldModal && _bindings.onNpcAction != null)
         ? (_worldBuilder.pickVisitorPart(ray: ray)?.visitor ??
-              _worldBuilder.findFocusedVisitor(
-                ray.origin,
-                ray.direction,
-                maxDistance: 5.5,
-                minForwardDot: 0.90,
-              ))
+              (!hitInteractive
+                  ? _worldBuilder.findFocusedVisitor(
+                      ray.origin,
+                      ray.direction,
+                      maxDistance: 4.0,
+                      minForwardDot: 0.985,
+                    )
+                  : null))
         : null;
     final tappedNpcDist = tappedNpc == null
         ? double.infinity
@@ -1960,7 +1962,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             }
           }
         }
+        final isKs31SplitNow =
+            VrMiniControllerSettings.instance.detectedController.value.isSplitPair;
         if (!_hasWorldModal &&
+            !isKs31SplitNow &&
             state.btnZR &&
             !state.laserSlideActive &&
             !_remoteJumpDown &&
@@ -3557,6 +3562,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         }
       }
     }
+    final isKs31Split =
+        VrMiniControllerSettings.instance.detectedController.value.isSplitPair;
     if (gamepadLaserOn) {
       final gRay = _homeGamepad.pointerRay(_rig);
       if (gRay != null) {
@@ -3590,7 +3597,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           surfaceHitDistance: surface?.distance,
         );
       }
-    } else if (_isRemoteConnected && !_panelInput.visible) {
+    } else if (_isRemoteConnected && !isKs31Split && !_panelInput.visible) {
       final state = _remoteController.latestState;
       final hasLaserAim =
           state.laserX.abs() > 0.04 || state.laserY.abs() > 0.04;
@@ -3643,6 +3650,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           _handleRemoteTrigger(controller: VrInputSource.remotePhone);
         }
       }
+    } else if (isKs31Split) {
+      _laserPointer.controllerMeshNode.visible = false;
+      _laserPointer.visible = false;
+      _laserPointer.setLaserBeamActive(false);
+      _laserPointer.setHoveringInteractive(false);
+      _laserPointer.setHit(point: null, eye: _rig.eyeCenter);
     }
   }
 
@@ -3699,12 +3712,12 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
           ? _worldBuilder.pickVisitorPart(ray: castRay)
           : null;
       final laserNpc = laserNpcHit?.visitor ??
-          (_bindings.onNpcAction != null
+          (_bindings.onNpcAction != null && interactiveNode == null
               ? _worldBuilder.findFocusedVisitor(
                   origin,
                   dir,
-                  maxDistance: 5.5,
-                  minForwardDot: 0.93,
+                  maxDistance: 4.0,
+                  minForwardDot: 0.985,
                 )
               : null);
       final laserNpcDist = laserNpc == null

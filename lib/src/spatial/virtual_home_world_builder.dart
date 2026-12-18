@@ -53,7 +53,8 @@ class VirtualHomeWorldBuilder {
   /// Contact detail is enabled only by VrLook's high/ultra quality gate.
   /// Low/medium retain the same natural palette without an extra AO pass.
   static const naturalLook = VrLook(
-    bloomIntensity: .15,
+    bloomIntensity: .14,
+    bloomThreshold: 1.45,
     ambientOcclusion: true,
   );
 
@@ -141,19 +142,19 @@ class VirtualHomeWorldBuilder {
 
   void _applyClockLighting(Scene scene, VrHomeLighting phase) {
     final (sky, ibl, strength, color) = switch (phase) {
-      VrHomeLighting.day => (VrSky.day(), 1.05, 3.15, vm.Vector3(1, .95, .85)),
+      VrHomeLighting.day => (VrSky.day(), 1.38, 3.25, vm.Vector3(1, .95, .86)),
       VrHomeLighting.dawn => (
         VrSky.dusk(sunDirection: vm.Vector3(.65, .28, -.45)),
-        .86,
-        2.55,
-        vm.Vector3(1, .82, .68),
+        1.15,
+        2.70,
+        vm.Vector3(1, .84, .70),
       ),
-      VrHomeLighting.dusk => (VrSky.dusk(), .82, 2.35, vm.Vector3(1, .73, .56)),
+      VrHomeLighting.dusk => (VrSky.dusk(), 1.10, 2.50, vm.Vector3(1, .76, .60)),
       VrHomeLighting.night => (
         VrSky.night(),
-        .75,
-        1.85,
-        vm.Vector3(.70, .82, 1),
+        .95,
+        2.05,
+        vm.Vector3(.74, .85, 1),
       ),
       VrHomeLighting.automatic => throw StateError(
         'Expected a resolved Home light',
@@ -497,7 +498,7 @@ class VirtualHomeWorldBuilder {
     VrSky.applyGradient(
       scene,
       sky,
-      intensity: isDark ? 0.72 : 0.92,
+      intensity: isDark ? 1.02 : 1.18,
       faceResolution: 64,
       equirectWidth: 256,
     );
@@ -730,8 +731,8 @@ class VirtualHomeWorldBuilder {
     final palette = <HomeLobbyFinish, int>{
       HomeLobbyFinish.stone: isDark
           ? (isMidnight
-                ? const Color(0xFF3E4256).toARGB32()
-                : const Color(0xFF1D2D3B).toARGB32())
+                ? const Color(0xFF525870).toARGB32()
+                : const Color(0xFF3E566B).toARGB32())
           : Color.lerp(
               const Color(0xFFDCD4C7),
               theme.surface,
@@ -739,8 +740,8 @@ class VirtualHomeWorldBuilder {
             )!.toARGB32(),
       HomeLobbyFinish.plaster: isDark
           ? (isMidnight
-                ? const Color(0xFF4B4E64).toARGB32()
-                : const Color(0xFF223646).toARGB32())
+                ? const Color(0xFF5E637C).toARGB32()
+                : const Color(0xFF476074).toARGB32())
           : Color.lerp(
               const Color(0xFFEBE6DD),
               theme.surface,
@@ -748,21 +749,21 @@ class VirtualHomeWorldBuilder {
             )!.toARGB32(),
       HomeLobbyFinish.oak: isDark
           ? (isMidnight
-                ? const Color(0xFF715A4B).toARGB32()
-                : const Color(0xFF4F5D66).toARGB32())
+                ? const Color(0xFF876E5D).toARGB32()
+                : const Color(0xFF6A7B86).toARGB32())
           : const Color(0xFFC29B70).toARGB32(),
       HomeLobbyFinish.trim: isDark
           ? (isMidnight
-                ? const Color(0xFF7B6F99).toARGB32()
-                : const Color(0xFF3E707D).toARGB32())
+                ? const Color(0xFF9387B5).toARGB32()
+                : const Color(0xFF5CA4B8).toARGB32())
           : const Color(0xFF6A5E52).toARGB32(),
       HomeLobbyFinish.fabric: isDark
-          ? Color.lerp(const Color(0xFF293B4D), theme.accent, .30)!.toARGB32()
+          ? Color.lerp(const Color(0xFF425B72), theme.accent, .32)!.toARGB32()
           : Color.lerp(const Color(0xFF6E7D7B), theme.accent, .20)!.toARGB32(),
       HomeLobbyFinish.rug: isDark
           ? (isMidnight
-                ? const Color(0xFF37354C).toARGB32()
-                : const Color(0xFF192836).toARGB32())
+                ? const Color(0xFF4B4A68).toARGB32()
+                : const Color(0xFF344B60).toARGB32())
           : const Color(0xFFCEC6B9).toARGB32(),
     };
     const roughness = <HomeLobbyFinish, double>{
