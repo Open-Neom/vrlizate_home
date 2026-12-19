@@ -2303,8 +2303,8 @@ class VirtualHomeWorldBuilder {
         if (generation != _generation) return;
         sign.node.localTransform = vm.Matrix4.translationValues(
           0,
-          isNexus ? 5.15 : 5.55,
-          isNexus ? -15.4 : -17.35,
+          isNexus ? 5.48 : 5.55,
+          isNexus ? -20.88 : -17.35,
         )
           ..rotateX(math.pi / 2)
           ..scaleByVector3(vm.Vector3(-1, 1, 1));
@@ -2312,9 +2312,9 @@ class VirtualHomeWorldBuilder {
         root.add(sign.node);
         if (isNexus) {
           final hint = await VrTextLabel.create(
-            'Cruza cualquier portal · Stick: caminar · Y / Menú: Biblioteca completa',
-            center: vm.Vector3(0, 3.82, -12.6),
-            height: 0.14,
+            'Recorre la plaza libremente · Apunta a un mural o portal · Y: Menú',
+            center: vm.Vector3(0, 4.72, -20.85),
+            height: 0.16,
             maxWidthPx: 2200,
             name: 'home_walk_instructions',
           );

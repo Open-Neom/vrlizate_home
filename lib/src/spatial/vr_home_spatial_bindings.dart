@@ -231,6 +231,7 @@ class VrHomeSpatialBindings {
     this.includeLobbyBackdrop = true,
     this.plazaBannerText,
     this.initialEyePosition,
+    this.initialLibraryPose,
     this.startWithLibraryHidden = false,
     this.onToggleHostMainMenu,
     this.onRegisterSpatialMenuToggle,
@@ -400,6 +401,7 @@ class VrHomeSpatialBindings {
   final bool includeLobbyBackdrop;
   final String? plazaBannerText;
   final vm.Vector3? initialEyePosition;
+  final VrWorldPose? initialLibraryPose;
   final bool startWithLibraryHidden;
 
   /// When provided, summoning the main menu (`Y`, stick-click, or gamepad menu)

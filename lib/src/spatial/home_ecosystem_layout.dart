@@ -3371,7 +3371,7 @@ class HomeEcosystemLayout {
       }
     }
 
-    const halfSpan = 16.5;
+    const halfSpan = 22.0;
     const shrineDepth = 6.2;
     const shrineHalfWidth = 3.2;
     const doorHalfW = 2.6;
@@ -3433,7 +3433,7 @@ class HomeEcosystemLayout {
       );
     }
 
-    // 1. Main honed travertine observatory deck (top at y = 0.000).
+    // 1. Main honed travertine observatory deck (44 m × 44 m expansive terrace).
     nBox(
       'nexus_floor',
       0,
@@ -3448,17 +3448,17 @@ class HomeEcosystemLayout {
       true,
     );
 
-    // 2. Central astrolabe dais inlays — all diameters (<= 5.1 m) stay cleanly
-    // inside the flat radial-bowl crown (diameter 5.6 m) with embedded bottoms
+    // 2. Central astrolabe dais inlays — all diameters (<= 5.4 m) stay cleanly
+    // inside the flat radial-bowl crown (diameter 6.0 m) with embedded bottoms
     // and stepped tops for zero overhang and zero coplanar z-fighting.
     nBox(
       'nexus_astrolabe_outer',
       0,
       daisH + 0.002,
       0,
-      5.1,
+      5.4,
       0.016,
-      5.1,
+      5.4,
       HomeLobbyFinish.trim,
       bronzeTrim,
       HomeLobbyShape.cylinder,
@@ -3469,9 +3469,9 @@ class HomeEcosystemLayout {
       0,
       daisH + 0.006,
       0,
-      3.8,
+      4.0,
       0.020,
-      3.8,
+      4.0,
       HomeLobbyFinish.stone,
       slatePromenade,
       HomeLobbyShape.cylinder,
@@ -3482,20 +3482,20 @@ class HomeEcosystemLayout {
       0,
       daisH + 0.010,
       0,
-      1.55,
+      1.6,
       0.024,
-      1.55,
+      1.6,
       HomeLobbyFinish.trim,
       cyanInlay,
       HomeLobbyShape.cylinder,
       true,
     );
 
-    // 3. Four non-overlapping cardinal promenade runners starting outside the
-    // central dais ramp (r = 4.18 m -> 16.05 m), bordered by champagne-bronze
-    // inlays (embedded bottoms, distinct heights -> zero z-fighting).
-    const armStart = 4.18;
-    const armEnd = 16.05;
+    // 3. Four sweeping non-overlapping cardinal promenade runners starting
+    // outside the central dais ramp (r = 4.58 m -> 21.55 m), bordered by
+    // champagne-bronze inlays (embedded bottoms -> zero z-fighting).
+    const armStart = 4.58;
+    const armEnd = 21.55;
     const armMid = (armStart + armEnd) * 0.5;
     const armLen = armEnd - armStart;
     for (final dir in const [-1.0, 1.0]) {
@@ -3505,7 +3505,7 @@ class HomeEcosystemLayout {
         0,
         0.003,
         dir * armMid,
-        3.56,
+        4.16,
         0.018,
         armLen,
         HomeLobbyFinish.stone,
@@ -3516,7 +3516,7 @@ class HomeEcosystemLayout {
       for (final edge in const [-1.0, 1.0]) {
         nBox(
           'nexus_walkway_${tag}_border_${edge.toInt()}',
-          edge * 1.85,
+          edge * 2.15,
           0.005,
           dir * armMid,
           0.10,
@@ -3536,7 +3536,7 @@ class HomeEcosystemLayout {
         0,
         armLen,
         0.018,
-        3.56,
+        4.16,
         HomeLobbyFinish.stone,
         slatePromenade,
         HomeLobbyShape.cuboid,
@@ -3547,7 +3547,7 @@ class HomeEcosystemLayout {
           'nexus_walkway_${ewTag}_border_${edge.toInt()}',
           dir * armMid,
           0.005,
-          edge * 1.85,
+          edge * 2.15,
           armLen,
           0.022,
           0.10,
@@ -3559,20 +3559,18 @@ class HomeEcosystemLayout {
       }
     }
 
-    // 4. Four sculpted reflecting water-mirror courts (`ecosystem_nexus_water_quad_*`
-    // is upgraded to animated SSR mirror water by VirtualHomeWorldBuilder).
-    // Hollow 4-rail beveled travertine coping frames each pool cleanly without
-    // overlapping the water slab underneath.
+    // 4. Four wide reflecting water-mirror courts positioned generously in the
+    // outer diagonal quadrants (`±12.2, ±12.2`) so the central 19 m × 19 m
+    // square breathes completely open to the horizon.
     for (final sx in const [-1.0, 1.0]) {
       for (final sz in const [-1.0, 1.0]) {
-        final wx = sx * 6.4;
-        final wz = sz * 6.4;
+        final wx = sx * 12.2;
+        final wz = sz * 12.2;
         final xi = sx.toInt();
         final zi = sz.toInt();
-        const poolSize = 4.16;
+        const poolSize = 4.60;
         const rimThick = 0.24;
         const rimOffset = poolSize * 0.5 + rimThick * 0.5;
-        // North & South rim rails (span full outer width).
         for (final rDir in const [-1.0, 1.0]) {
           nBox(
             'nexus_pool_curb_ns_${xi}_${zi}_${rDir.toInt()}',
@@ -3587,7 +3585,6 @@ class HomeEcosystemLayout {
             HomeLobbyShape.beveledBox,
             true,
           );
-          // East & West inner rails stop cleanly between N/S rails.
           nBox(
             'nexus_pool_curb_ew_${xi}_${zi}_${rDir.toInt()}',
             wx + rDir * rimOffset,
@@ -3602,9 +3599,8 @@ class HomeEcosystemLayout {
             true,
           );
         }
-        // Subtle bronze corner water-lantern bollard at each pool's outer corner.
-        final lx = wx + sx * (poolSize * 0.5 + rimThick + 0.14);
-        final lz = wz + sz * (poolSize * 0.5 + rimThick + 0.14);
+        final lx = wx + sx * (poolSize * 0.5 + rimThick + 0.16);
+        final lz = wz + sz * (poolSize * 0.5 + rimThick + 0.16);
         nBox(
           'nexus_pool_lantern_base_${xi}_$zi',
           lx,
@@ -3629,7 +3625,6 @@ class HomeEcosystemLayout {
           cyanInlay,
           HomeLobbyShape.beveledBox,
         );
-        // Reflecting water bed (strictly inside the coping basin).
         nBox(
           'nexus_water_quad_${xi}_$zi',
           wx,
@@ -3647,17 +3642,17 @@ class HomeEcosystemLayout {
     }
 
     // 5. Place up to 8 finished, roofed, bespoke-branded Dimensional Portal
-    // Pavilions symmetrically around the observatory perimeter (North first so
-    // the visitor faces two grand luminous gateways on Frame 1).
+    // Pavilions around the expansive ±22.0 m perimeter, leaving an 11.2 m wide
+    // open central horizon vista directly north (`x in [-5.6, +5.6]`).
     const slotDefs = <(HomePortalFacing facing, double cx, double cz)>[
-      (HomePortalFacing.north, -5.6, -halfSpan),
-      (HomePortalFacing.north, 5.6, -halfSpan),
+      (HomePortalFacing.north, -8.8, -halfSpan),
+      (HomePortalFacing.north, 8.8, -halfSpan),
       (HomePortalFacing.west, -halfSpan, 0.0),
       (HomePortalFacing.east, halfSpan, 0.0),
-      (HomePortalFacing.south, -5.6, halfSpan),
-      (HomePortalFacing.south, 5.6, halfSpan),
-      (HomePortalFacing.west, -halfSpan, -9.4),
-      (HomePortalFacing.east, halfSpan, -9.4),
+      (HomePortalFacing.south, -8.8, halfSpan),
+      (HomePortalFacing.south, 8.8, halfSpan),
+      (HomePortalFacing.west, -halfSpan, -13.0),
+      (HomePortalFacing.east, halfSpan, -13.0),
     ];
 
     final portals = <HomeEcosystemPortal>[];
@@ -3671,30 +3666,30 @@ class HomeEcosystemLayout {
       ),
       const HomeLobbyWaypoint(
         'nexus_north',
-        'Portales Norte',
+        'Horizonte Norte',
         0,
-        -10.5,
+        -14.5,
         roomId: 'nexus_rotunda',
       ),
       const HomeLobbyWaypoint(
         'nexus_west',
-        'Portal Oeste',
-        -10.5,
+        'Paseo Oeste',
+        -14.5,
         0,
         roomId: 'nexus_rotunda',
       ),
       const HomeLobbyWaypoint(
         'nexus_east',
-        'Portal Este',
-        10.5,
+        'Paseo Este',
+        14.5,
         0,
         roomId: 'nexus_rotunda',
       ),
       const HomeLobbyWaypoint(
         'nexus_south',
-        'Portales Sur',
+        'Paseo Sur',
         0,
-        10.5,
+        14.5,
         roomId: 'nexus_rotunda',
       ),
     ];
@@ -4118,13 +4113,13 @@ class HomeEcosystemLayout {
     );
 
     // 7. Sixteen monumental perimeter observatory columns (4 grand corner piers
-    // + 12 rhythmic alabaster colonnade shafts) supporting a continuous upper
-    // ring entablature and champagne-gold luminous frieze at y = 5.10..5.72 m.
+    // + 12 rhythmic alabaster colonnade shafts) around the 44 m × 44 m terrace
+    // supporting a continuous upper entablature and golden frieze at y = 5.46 m.
     const cornerPiers = <(double, double)>[
-      (-15.85, -15.85),
-      (15.85, -15.85),
-      (-15.85, 15.85),
-      (15.85, 15.85),
+      (-21.35, -21.35),
+      (21.35, -21.35),
+      (-21.35, 21.35),
+      (21.35, 21.35),
     ];
     for (var i = 0; i < cornerPiers.length; i++) {
       final (px, pz) = cornerPiers[i];
@@ -4168,20 +4163,24 @@ class HomeEcosystemLayout {
     }
 
     const colonnadeCoords = <(double, double)>[
-      // North & South cardinal bays framing portals and triumphal arches.
-      (-11.2, -15.95),
-      (-2.05, -15.95),
-      (2.05, -15.95),
-      (11.2, -15.95),
-      (-11.2, 15.95),
-      (-2.05, 15.95),
-      (2.05, 15.95),
-      (11.2, 15.95),
-      // West & East bays flanking the central portals.
-      (-15.95, -4.15),
-      (-15.95, 4.15),
-      (15.95, -4.15),
-      (15.95, 4.15),
+      // North & South bays framing the 9.0 m open central horizon + portals + murals.
+      (-17.4, -21.45),
+      (-4.75, -21.45),
+      (4.75, -21.45),
+      (17.4, -21.45),
+      (-17.4, 21.45),
+      (-4.75, 21.45),
+      (4.75, 21.45),
+      (17.4, 21.45),
+      // West & East bays flanking central portals and giant regional murals.
+      (-21.45, -16.8),
+      (-21.45, -4.15),
+      (-21.45, 4.15),
+      (-21.45, 16.8),
+      (21.45, -16.8),
+      (21.45, -4.15),
+      (21.45, 4.15),
+      (21.45, 16.8),
     ];
     for (var i = 0; i < colonnadeCoords.length; i++) {
       final (px, pz) = colonnadeCoords[i];
@@ -4225,16 +4224,15 @@ class HomeEcosystemLayout {
     }
 
     // Continuous perimeter upper entablature tying every column & pavilion
-    // together (inward face at ±15.64 so North banner at z = -15.40 sits
-    // cleanly in front; E/W beams stop short of N/S beams -> zero z-fighting).
+    // together (E/W beams stop short of N/S beams -> zero corner z-fighting).
     for (final sign in const [-1.0, 1.0]) {
       final tag = sign < 0 ? 'n' : 's';
       nBox(
         'nexus_entablature_ns_$tag',
         0,
         5.46,
-        sign * 15.95,
-        32.5,
+        sign * 21.45,
+        43.5,
         0.44,
         0.62,
         HomeLobbyFinish.stone,
@@ -4246,8 +4244,8 @@ class HomeEcosystemLayout {
         'nexus_frieze_ns_$tag',
         0,
         5.76,
-        sign * 15.95,
-        32.6,
+        sign * 21.45,
+        43.6,
         0.10,
         0.68,
         HomeLobbyFinish.trim,
@@ -4258,12 +4256,12 @@ class HomeEcosystemLayout {
       final ewTag = sign < 0 ? 'w' : 'e';
       nBox(
         'nexus_entablature_ew_$ewTag',
-        sign * 15.95,
+        sign * 21.45,
         5.46,
         0,
         0.62,
         0.44,
-        31.20,
+        42.20,
         HomeLobbyFinish.stone,
         alabasterStone,
         HomeLobbyShape.beveledBox,
@@ -4271,12 +4269,12 @@ class HomeEcosystemLayout {
       );
       nBox(
         'nexus_frieze_ew_$ewTag',
-        sign * 15.95,
+        sign * 21.45,
         5.76,
         0,
         0.68,
         0.10,
-        31.14,
+        42.14,
         HomeLobbyFinish.trim,
         bronzeTrim,
         HomeLobbyShape.cuboid,
@@ -4284,16 +4282,16 @@ class HomeEcosystemLayout {
       );
     }
 
-    // North Triumphal Nexus Monument Arch cleanly backing the `NEXUS VRLIZATE`
-    // emblem sign (`y = 5.15, z = -15.40`, front face at `-15.47` -> 7 cm crisp
-    // relief!) so the emblem is anchored on real monumental architecture.
+    // Elevated North Triumphal Crest mounted high atop the open North bay
+    // (y = 5.45..6.35 m) leaving the entire horizon below (y = 1.15..5.0 m)
+    // 100% open to the sky!
     nBox(
       'nexus_triumphal_arch_backing',
       0,
-      5.18,
-      -15.55,
-      5.4,
-      1.14,
+      5.48,
+      -21.05,
+      5.6,
+      1.04,
       0.16,
       HomeLobbyFinish.oak,
       0xFF1E3246,
@@ -4303,10 +4301,10 @@ class HomeEcosystemLayout {
     nBox(
       'nexus_triumphal_arch_crest',
       0,
-      5.98,
-      -15.72,
-      4.6,
-      0.26,
+      6.18,
+      -21.22,
+      4.8,
+      0.24,
       0.40,
       HomeLobbyFinish.trim,
       bronzeTrim,
@@ -4316,9 +4314,9 @@ class HomeEcosystemLayout {
     nBox(
       'nexus_triumphal_arch_beacon',
       0,
-      6.22,
-      -15.72,
-      2.6,
+      6.40,
+      -21.22,
+      2.8,
       0.12,
       0.24,
       HomeLobbyFinish.trim,
@@ -4327,12 +4325,10 @@ class HomeEcosystemLayout {
       true,
     );
 
-    // 8. Continuous Cross-Lapped Observatory Timber Beams & Raised Open-Sky
-    // Skylight Oculus (`y = 5.9..7.9 m`) — every beam connects solidly from
-    // the perimeter entablature to the central open-sky Oculus crown (zero
-    // disconnected floating pieces) while letting the vivid sky pour inside.
-    const oculusHalf = 7.4;
-    // Lower N-S continuous tie beams resting solidly over North/South entablature.
+    // 8. Continuous Cross-Lapped Observatory Timber Beams & Soaring 20 m × 20 m
+    // Open-Sky Skylight Oculus (`y = 5.9..7.9 m`) — every beam connects solidly
+    // from the perimeter entablature to the open Oculus crown (zero floating).
+    const oculusHalf = 10.2;
     for (final sx in const [-1.0, 1.0]) {
       final tag = sx < 0 ? 'w' : 'e';
       nBox(
@@ -4342,7 +4338,7 @@ class HomeEcosystemLayout {
         0,
         0.42,
         0.34,
-        32.4,
+        43.4,
         HomeLobbyFinish.oak,
         warmOak,
         HomeLobbyShape.beveledBox,
@@ -4355,14 +4351,13 @@ class HomeEcosystemLayout {
         0,
         0.46,
         0.04,
-        31.2,
+        42.2,
         HomeLobbyFinish.trim,
         bronzeTrim,
         HomeLobbyShape.cuboid,
         true,
       );
     }
-    // Cross-lapped E-W continuous beams resting cleanly atop the N-S beams.
     for (final sz in const [-1.0, 1.0]) {
       final tag = sz < 0 ? 'n' : 's';
       nBox(
@@ -4370,7 +4365,7 @@ class HomeEcosystemLayout {
         0,
         6.42,
         sz * oculusHalf,
-        32.4,
+        43.4,
         0.34,
         0.42,
         HomeLobbyFinish.oak,
@@ -4378,13 +4373,11 @@ class HomeEcosystemLayout {
         HomeLobbyShape.beveledBox,
         true,
       );
-      // Flanking sunlit pergola louver rafters spanning cleanly between the
-      // two N-S tie beams over the North & South arrival bays.
       nBox(
         'nexus_pergola_louver_$tag',
         0,
         6.40,
-        sz * 11.6,
+        sz * 15.8,
         oculusHalf * 2 + 0.60,
         0.26,
         0.28,
@@ -4394,8 +4387,6 @@ class HomeEcosystemLayout {
         true,
       );
     }
-    // Four sculptural alabaster-and-bronze corner posts rising solidly from the
-    // 4 beam intersections up to support the raised open-sky Oculus crown.
     for (final sx in const [-1.0, 1.0]) {
       for (final sz in const [-1.0, 1.0]) {
         nBox(
@@ -4413,7 +4404,6 @@ class HomeEcosystemLayout {
         );
       }
     }
-    // Raised Open-Sky Oculus Skylight Crown (14.1 m × 14.1 m open sky aperture).
     for (final sign in const [-1.0, 1.0]) {
       final tag = sign < 0 ? 'n' : 's';
       nBox(
@@ -4471,13 +4461,13 @@ class HomeEcosystemLayout {
       );
     }
 
-    // 9. Four sculpted corner botanical groves (travertine planters + carved
-    // botanical trees) tucked cleanly into the 4 outer diagonal alcoves.
+    // 9. Four sculpted corner botanical groves tucked cleanly into the 4 outer
+    // diagonal corners (`±18.2, ±18.2`) leaving huge open walking space.
     const gardenCoords = <(String, double, double)>[
-      ('nw', -12.4, -12.4),
-      ('ne', 12.4, -12.4),
-      ('sw', -12.4, 12.4),
-      ('se', 12.4, 12.4),
+      ('nw', -18.2, -18.2),
+      ('ne', 18.2, -18.2),
+      ('sw', -18.2, 18.2),
+      ('se', 18.2, 18.2),
     ];
     for (final (tag, gx, gz) in gardenCoords) {
       nBox(
@@ -4485,9 +4475,9 @@ class HomeEcosystemLayout {
         gx,
         0.28,
         gz,
-        1.92,
+        2.10,
         0.56,
-        1.92,
+        2.10,
         HomeLobbyFinish.stone,
         limestoneWall,
         HomeLobbyShape.beveledBox,
@@ -4497,9 +4487,9 @@ class HomeEcosystemLayout {
         gx,
         0.61,
         gz,
-        2.06,
+        2.24,
         0.10,
-        2.06,
+        2.24,
         HomeLobbyFinish.trim,
         bronzeTrim,
         HomeLobbyShape.beveledBox,
@@ -4509,9 +4499,9 @@ class HomeEcosystemLayout {
         gx,
         0.665,
         gz,
-        1.70,
+        1.84,
         0.012,
-        1.70,
+        1.84,
         HomeLobbyFinish.plaster,
         0xFF4F4236,
       );
@@ -4523,7 +4513,7 @@ class HomeEcosystemLayout {
             z: gz,
             y: 0.67,
             mirrored: gx < 0,
-            scale: 0.92,
+            scale: 0.96,
           ),
         );
       }
@@ -4533,13 +4523,13 @@ class HomeEcosystemLayout {
     }
 
     // 10. Four sculpted oak-and-bronze interactive scenic benches beside the
-    // outer water mirror promenades (100% clear of walkways, portals & exhibits).
+    // outer water mirror promenades (100% clear of walkways, portals & murals).
     final seats = <HomeInteractiveSeat>[];
     const benchSpecs = <(String, String, double, double, double)>[
-      ('nexus_bench_nw', 'Banca del Espejo Norte-Oeste', -9.85, -6.4, 1.0),
-      ('nexus_bench_ne', 'Banca del Espejo Norte-Este', 9.85, -6.4, -1.0),
-      ('nexus_bench_sw', 'Banca del Espejo Sur-Oeste', -9.85, 6.4, 1.0),
-      ('nexus_bench_se', 'Banca del Espejo Sur-Este', 9.85, 6.4, -1.0),
+      ('nexus_bench_nw', 'Banca del Espejo Norte-Oeste', -15.85, -12.2, 1.0),
+      ('nexus_bench_ne', 'Banca del Espejo Norte-Este', 15.85, -12.2, -1.0),
+      ('nexus_bench_sw', 'Banca del Espejo Sur-Oeste', -15.85, 12.2, 1.0),
+      ('nexus_bench_se', 'Banca del Espejo Sur-Este', 15.85, 12.2, -1.0),
     ];
     for (final (id, label, bx, bz, faceX) in benchSpecs) {
       nBox(
@@ -4601,8 +4591,8 @@ class HomeEcosystemLayout {
         id: 'nexus_central_dais',
         centerX: 0,
         centerZ: 0,
-        innerRadius: 2.8,
-        outerRadius: 4.1,
+        innerRadius: 3.0,
+        outerRadius: 4.5,
         centerElevationMeters: daisH,
       ),
     ];

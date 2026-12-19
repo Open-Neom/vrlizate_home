@@ -1165,6 +1165,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         panel.root.visible = previous.root.visible;
         _scene.remove(previous.root);
         previous.dispose();
+      } else if (_bindings.initialLibraryPose case final pose?) {
+        panel.place(pose);
       }
       panel.root.visible = !_hasWorldModal && !_libraryHiddenByUser;
       _library = panel;

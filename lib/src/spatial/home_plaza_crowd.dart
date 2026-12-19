@@ -858,17 +858,17 @@ final class HomePlazaCrowd {
       final guideVisitor = HomePlazaVisitorState(
         id: 'plaza_social_1_b',
         appearance: palettes[1].copyWith(voiceGender: guidePersona.$3),
-        routePoints: [vm.Vector3(1.95, 0, -4.35)],
+        routePoints: [vm.Vector3(-5.0, 0, -6.4)],
         storefrontLookYaw: const [null],
         walkSpeed: 0,
         phaseOffset: 0.4,
         conversationalist: true,
-        partnerYaw: math.atan2(-1.95, 4.35),
+        partnerYaw: math.atan2(5.0, 6.4),
         displayName: guidePersona.$1,
         role: 'Guía del Nexus',
         nearestRoomTitle: portals.isNotEmpty ? portals.first.room.title : null,
         ambientComment:
-            'Bienvenido al Nexus VRlizate. Cruza cualquier portal frente a ti o abre la Biblioteca con Y / Menú.',
+            'Bienvenido al Nexus VRlizate. Recorre libremente la plaza, lee los murales o elige desde el Menú 3D.',
       );
       visitors.add(guideVisitor);
 
@@ -876,22 +876,22 @@ final class HomePlazaCrowd {
         (
           0,
           [
-            vm.Vector3(-4.2, 0, -4.2),
-            vm.Vector3(-4.2, 0, -10.0),
-            vm.Vector3(4.2, 0, -10.0),
-            vm.Vector3(4.2, 0, -4.2),
+            vm.Vector3(-8.5, 0, -15.5),
+            vm.Vector3(8.5, 0, -15.5),
+            vm.Vector3(15.5, 0, -7.5),
+            vm.Vector3(-15.5, 0, -7.5),
           ],
-          'Cada portal te lleva a un mundo con objetivo y controles propios.',
+          'Cada portal y mural te lleva a un mundo o contenido libre en Browser VR.',
         ),
         (
           2,
           [
-            vm.Vector3(-8.5, 0, 2.2),
-            vm.Vector3(-3.0, 0, 8.5),
-            vm.Vector3(8.5, 0, 2.2),
-            vm.Vector3(3.0, 0, -8.5),
+            vm.Vector3(-15.5, 0, 6.5),
+            vm.Vector3(-7.5, 0, 15.5),
+            vm.Vector3(15.5, 0, 6.5),
+            vm.Vector3(7.5, 0, 15.5),
           ],
-          'Desde la Biblioteca puedes filtrar juegos, cine 24/7 y productividad XR.',
+          'Haz el gesto Pinch frente a tu smartphone para controlar todo con tus manos.',
         ),
       ];
       for (final (idx, route, comment) in explorerSpecs) {
