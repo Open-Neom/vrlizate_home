@@ -231,29 +231,29 @@ final class HomePlazaInteractiveProps {
         'maceta_terracota',
         '🪴 Maceta Terracota',
         HomePlazaPropKind.terracottaPlanter,
-        -1.50,
-        -2.25,
+        -2.55,
+        -2.35,
       ),
       grounded(
         'maceta_jade',
         '🌿 Maceta Jade',
         HomePlazaPropKind.jadePlanter,
-        1.55,
-        -2.30,
+        2.55,
+        -2.35,
       ),
       grounded(
         'maceta_bonsai',
         '🌳 Bonsái Zen',
         HomePlazaPropKind.zenBonsai,
-        -0.95,
-        -3.15,
+        -2.85,
+        -3.55,
       ),
       grounded(
         'vasija_artesanal',
         '🏺 Vasija Artesanal',
         HomePlazaPropKind.artisanVase,
-        2.10,
-        -1.75,
+        2.85,
+        -3.55,
         pickRadius: 0.40,
         centerY: 0.36,
       ),
@@ -261,17 +261,17 @@ final class HomePlazaInteractiveProps {
         'orbe_luminico',
         '🔮 Orbe Lumínico',
         HomePlazaPropKind.luminousOrb,
-        0.92,
-        1.18,
-        -2.05,
+        2.35,
+        1.22,
+        -3.05,
       ),
       levitating(
         'cubo_espacial',
         '🧊 Cubo Espacial',
         HomePlazaPropKind.spatialCube,
-        -1.95,
-        1.14,
-        -1.75,
+        -2.35,
+        1.18,
+        -3.05,
       ),
     ];
 
@@ -437,42 +437,53 @@ final class HomePlazaInteractiveProps {
 
       case HomePlazaPropKind.zenBonsai:
         final trayMat = PhysicallyBasedMaterial()
-          ..baseColorFactor = vm.Vector4(0.32, 0.34, 0.38, 1.0)
-          ..roughnessFactor = 0.68;
+          ..baseColorFactor = vm.Vector4(0.24, 0.27, 0.32, 1.0)
+          ..roughnessFactor = 0.56
+          ..metallicFactor = 0.14;
         part(
           'tray',
-          CuboidGeometry(vm.Vector3(0.46, 0.16, 0.34)),
+          CylinderGeometry(topRadius: 0.25, bottomRadius: 0.20, height: 0.14),
           trayMat,
-          y: 0.08,
+          y: 0.07,
           accent: true,
+        );
+        final rimMat = PhysicallyBasedMaterial()
+          ..baseColorFactor = vm.Vector4(0.84, 0.68, 0.38, 1.0)
+          ..roughnessFactor = 0.28
+          ..metallicFactor = 0.78;
+        part(
+          'tray_rim',
+          RingGeometry(innerRadius: 0.22, outerRadius: 0.26, segments: 24),
+          rimMat,
+          y: 0.142,
         );
         final trunkMat = PhysicallyBasedMaterial()
           ..baseColorFactor = vm.Vector4(0.44, 0.29, 0.18, 1.0)
           ..roughnessFactor = 0.80;
         part(
           'trunk',
-          CuboidGeometry(vm.Vector3(0.08, 0.34, 0.08)),
+          CylinderGeometry(topRadius: 0.032, bottomRadius: 0.052, height: 0.34),
           trunkMat,
           x: -0.02,
-          y: 0.30,
-          rotZ: 0.24,
+          y: 0.28,
+          rotZ: 0.22,
         );
         final canopyMat = PhysicallyBasedMaterial()
           ..baseColorFactor = vm.Vector4(0.18, 0.54, 0.30, 1.0)
           ..roughnessFactor = 0.62;
         part(
           'canopy_a',
-          SphereGeometry(radius: 0.18, segments: 16, rings: 10),
+          SphereGeometry(radius: 0.17, segments: 16, rings: 10),
           canopyMat,
           x: -0.09,
-          y: 0.52,
+          y: 0.50,
         );
         part(
           'canopy_b',
-          SphereGeometry(radius: 0.14, segments: 14, rings: 10),
+          SphereGeometry(radius: 0.135, segments: 14, rings: 10),
           canopyMat,
-          x: 0.11,
-          y: 0.44,
+          x: 0.10,
+          y: 0.43,
           z: 0.04,
         );
 
@@ -524,10 +535,10 @@ final class HomePlazaInteractiveProps {
           ..metallicFactor = 0.78;
         part(
           'ring',
-          CuboidGeometry(vm.Vector3(0.50, 0.032, 0.50)),
+          RingGeometry(innerRadius: 0.23, outerRadius: 0.29, segments: 32),
           ringMat,
-          rotX: 0.38,
-          rotZ: 0.22,
+          rotX: 0.42,
+          rotZ: 0.24,
           accent: true,
         );
 

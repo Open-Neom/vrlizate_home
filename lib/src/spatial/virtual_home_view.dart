@@ -27,6 +27,7 @@ import 'home_room_portal_immersion.dart';
 import 'vr_home_plaza_tutorial.dart';
 import 'home_spatial_metrics.dart';
 import 'home_walk_space.dart';
+import 'home_wall_mural.dart';
 import 'home_world_interaction.dart';
 import 'home_showcase.dart';
 import 'portal_gaze_rearm.dart';
@@ -555,6 +556,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   Node? _hoveredNode;
   double? _hoveredHitDistance;
   HomeExhibit? _hoveredExhibit;
+  ValueListenable<List<HomeWallMural>>? _wallMuralsListenable;
   VrHomeEcosystemRoom? _hoveredRoom;
   bool _hoveredLibrary = false;
   vm.Vector3? _lastSafePosition;
@@ -746,6 +748,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _libraryHiddenByUser = _bindings.startWithLibraryHidden;
     _worldBuilder = VirtualHomeWorldBuilder(
       exhibits: _bindings.exhibits,
+      wallMurals: _bindings.wallMuralsListenable?.value ?? _bindings.wallMurals,
       ecosystemRooms: _expandedEcosystemRooms,
       worldObjects: _bindings.worldObjects,
       plazaTopology: _bindings.plazaTopology,
@@ -755,6 +758,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       lighting: widget.lighting,
       theme: widget.theme,
     );
+    _attachWallMuralsListenable(_bindings.wallMuralsListenable);
     _walkSpace = _worldBuilder.createWalkSpace();
     _scene = Scene();
     _createRoomController();
@@ -1000,6 +1004,15 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             oldWidget.bindings.worldObjects?.length !=
                 widget.bindings.worldObjects?.length);
 
+    if (!identical(
+      oldWidget.bindings.wallMuralsListenable,
+      widget.bindings.wallMuralsListenable,
+    )) {
+      _attachWallMuralsListenable(widget.bindings.wallMuralsListenable);
+      if (_bindings.wallMuralsListenable != null) {
+        _worldBuilder.updateWallMurals(_bindings.wallMuralsListenable!.value);
+      }
+    }
     if (coreHostChanged) {
       _assistantChanges?.removeListener(_assistantStateChanged);
       _assistantChanges = null;
@@ -1037,6 +1050,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       _worldBuilder.dispose();
       _worldBuilder = VirtualHomeWorldBuilder(
         exhibits: _bindings.exhibits,
+        wallMurals:
+            _bindings.wallMuralsListenable?.value ?? _bindings.wallMurals,
         ecosystemRooms: _expandedEcosystemRooms,
         worldObjects: _bindings.worldObjects,
         plazaTopology: _bindings.plazaTopology,
@@ -1046,6 +1061,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         lighting: widget.lighting,
         theme: widget.theme,
       );
+      _attachWallMuralsListenable(_bindings.wallMuralsListenable);
       _walkSpace = _worldBuilder.createWalkSpace();
       _seatedSeat = null;
       _focusedSeat = null;
@@ -3071,9 +3087,26 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _batchUi(() => _statusMessage = resolved.statusMessage);
   }
 
+  void _attachWallMuralsListenable(
+    ValueListenable<List<HomeWallMural>>? next,
+  ) {
+    if (identical(_wallMuralsListenable, next)) return;
+    _wallMuralsListenable?.removeListener(_onWallMuralsChanged);
+    _wallMuralsListenable = next;
+    _wallMuralsListenable?.addListener(_onWallMuralsChanged);
+  }
+
+  void _onWallMuralsChanged() {
+    final next = _wallMuralsListenable?.value;
+    if (next == null || _disposing) return;
+    _worldBuilder.updateWallMurals(next);
+  }
+
   @override
   void dispose() {
     _disposing = true;
+    _wallMuralsListenable?.removeListener(_onWallMuralsChanged);
+    _wallMuralsListenable = null;
     _homeLightTimer?.cancel();
     _pairingSplashTimer?.cancel();
     vrHandheldConsoleMode.removeListener(_onHandheldModeChanged);
@@ -3754,6 +3787,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       final exhibit = interactiveNode == null
           ? null
           : _worldBuilder.exhibitFor(interactiveNode);
+      final mural = interactiveNode == null
+          ? null
+          : _worldBuilder.muralFor(interactiveNode);
       final hasAnyInteractive =
           interactiveNode != null || npcHitCloser || seatHitCloser;
 
@@ -3785,6 +3821,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             ? 'Mover 3D'
             : room != null
             ? 'Entrar'
+            : mural != null
+            ? 'Leer mural'
             : exhibit != null
             ? 'Abrir'
             : prop != null
@@ -3794,6 +3832,13 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         if (room != null) {
           hoverKey = 'room:${room.id}';
           _announceRoom(room);
+        } else if (mural != null) {
+          hoverKey = 'mural:${mural.id}';
+          final message =
+              '📰 ${mural.title} (${mural.regionLabel}) · A o R: leer / Browser VR';
+          if (_statusMessage != message) {
+            _batchUi(() => _statusMessage = message);
+          }
         } else if (exhibit != null) {
           hoverKey = 'exhibit:${exhibit.demoId}';
           final message = '🎯 ${exhibit.title} · A o R: abrir experiencia';
@@ -4000,6 +4045,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     }
     final room = _worldBuilder.roomFor(node);
     final exhibit = _worldBuilder.exhibitFor(node);
+    final mural = _worldBuilder.muralFor(node);
     final isLibraryNode = node != null && _library?.owns(node) == true;
     final isLibraryMoveHandle =
         node != null && _library?.isMoveHandle(node) == true;
@@ -4020,6 +4066,8 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _hoveredPedestal = pedestal;
     _hoveredAction = room != null
         ? 'Entrar'
+        : mural != null
+        ? 'Leer mural'
         : (exhibit != null || pedestal != null)
         ? 'Abrir'
         : waypoint != null
@@ -4029,6 +4077,14 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         : isLibraryNode
         ? 'Elegir'
         : null;
+    if (mural != null) {
+      final muralMsg =
+          '📰 ${mural.title} (${mural.regionLabel}) · A: leer o Browser VR';
+      if (_statusMessage != muralMsg) {
+        _batchUi(() => _statusMessage = muralMsg);
+      }
+      return;
+    }
     if (isLibraryMoveHandle) {
       const moveHint = 'Mantén Pinch o pulsa A para mover la pantalla';
       if (_statusMessage != moveHint) {
@@ -4123,6 +4179,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     final room = _worldBuilder.roomFor(node);
     if (room != null) {
       unawaited(_enterRoomSpaceDirectly(room));
+      return;
+    }
+    final mural = _worldBuilder.muralFor(node);
+    if (mural != null) {
+      _bindings.onWallMuralSelected?.call(context, mural);
       return;
     }
     final exhibit = _worldBuilder.exhibitFor(node);
@@ -4304,6 +4365,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (_worldBuilder.blocksPointer(node)) return true;
     final exhibit = _worldBuilder.exhibitFor(node);
     if (exhibit != null) return exhibit.demoId != blockedId;
+    if (_worldBuilder.muralFor(node) != null) return true;
     final room = _worldBuilder.roomFor(node);
     if (room != null) return 'room:${room.id}' != blockedId;
     if (_library?.isMoveHandle(node) ?? false) return true;
@@ -4315,6 +4377,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   bool _homeRaycastCandidate(Node node) =>
       _worldBuilder.blocksPointer(node) ||
       _worldBuilder.ownsExhibitNode(node) ||
+      _worldBuilder.ownsMuralNode(node) ||
       _worldBuilder.ownsRoomNode(node) ||
       (_worldBuilder.interactiveProps?.ownsNode(node) ?? false) ||
       (_library?.isMoveHandle(node) ?? false) ||

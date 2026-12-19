@@ -1007,22 +1007,22 @@ class HomeEcosystemLayout {
     );
     part(
       'threshold',
-      3.25,
-      .012,
+      3.15,
+      .008,
       0,
-      1.65,
-      .024,
+      1.45,
+      .028,
       3.5,
       HomeLobbyFinish.trim,
       room.isForLease ? 0xFFF59E0B : identity.glow,
     );
     part(
       'interior_inlay',
-      6.4,
-      .009,
+      6.75,
+      .004,
       0,
-      5.6,
-      .018,
+      5.4,
+      .020,
       3.0,
       HomeLobbyFinish.rug,
       room.isForLease ? null : identity.carpet,
@@ -3375,6 +3375,19 @@ class HomeEcosystemLayout {
     const shrineDepth = 6.2;
     const shrineHalfWidth = 3.2;
     const doorHalfW = 2.6;
+    const daisH = 0.16;
+
+    // Warm sunlit travertine + midnight sapphire + champagne-bronze architectural
+    // palette that stays monumental and luminous under day, golden-hour dusk,
+    // and starry night skies.
+    const travertineFloor = 0xFFD4CCBE;
+    const alabasterStone = 0xFFEAE3D5;
+    const limestoneWall = 0xFFDDD5C7;
+    const slatePromenade = 0xFF334B62;
+    const bronzeTrim = 0xFFC8A45D;
+    const antiqueBronze = 0xFF8C734B;
+    const warmOak = 0xFFB68B5A;
+    const cyanInlay = 0xFF14B8C8;
 
     final spaces = <HomeRoom>[
       const HomeRoom(
@@ -3420,7 +3433,7 @@ class HomeEcosystemLayout {
       );
     }
 
-    // Main obsidian stone observatory deck.
+    // 1. Main honed travertine observatory deck (top at y = 0.000).
     nBox(
       'nexus_floor',
       0,
@@ -3430,163 +3443,212 @@ class HomeEcosystemLayout {
       0.24,
       halfSpan * 2,
       HomeLobbyFinish.stone,
-      0xFF131E2A,
+      travertineFloor,
       HomeLobbyShape.cuboid,
       true,
     );
 
-    // Central astrolabe dais rings (walkable flush inlays atop the soft radial
-    // elevation at (0, 0)).
-    const daisH = 0.16;
+    // 2. Central astrolabe dais inlays — all diameters (<= 5.1 m) stay cleanly
+    // inside the flat radial-bowl crown (diameter 5.6 m) with embedded bottoms
+    // and stepped tops for zero overhang and zero coplanar z-fighting.
     nBox(
       'nexus_astrolabe_outer',
       0,
-      daisH + 0.006,
+      daisH + 0.002,
       0,
-      7.4,
-      0.012,
-      7.4,
+      5.1,
+      0.016,
+      5.1,
       HomeLobbyFinish.trim,
-      0xFF285566,
+      bronzeTrim,
       HomeLobbyShape.cylinder,
       true,
     );
     nBox(
       'nexus_astrolabe_mid',
       0,
-      daisH + 0.012,
+      daisH + 0.006,
       0,
-      5.0,
-      0.012,
-      5.0,
+      3.8,
+      0.020,
+      3.8,
       HomeLobbyFinish.stone,
-      0xFF182836,
+      slatePromenade,
       HomeLobbyShape.cylinder,
       true,
     );
     nBox(
       'nexus_astrolabe_core',
       0,
-      daisH + 0.018,
+      daisH + 0.010,
       0,
-      1.9,
-      0.012,
-      1.9,
+      1.55,
+      0.024,
+      1.55,
       HomeLobbyFinish.trim,
-      0xFF00B8D4,
+      cyanInlay,
       HomeLobbyShape.cylinder,
       true,
     );
 
-    // Subtle radial walkway runners pointing toward the four cardinal portal
-    // axes, leaving the 4 diagonal quadrants open for reflecting water mirrors.
-    for (final axis in const ['ns', 'ew']) {
-      final isNs = axis == 'ns';
+    // 3. Four non-overlapping cardinal promenade runners starting outside the
+    // central dais ramp (r = 4.18 m -> 16.05 m), bordered by champagne-bronze
+    // inlays (embedded bottoms, distinct heights -> zero z-fighting).
+    const armStart = 4.18;
+    const armEnd = 16.05;
+    const armMid = (armStart + armEnd) * 0.5;
+    const armLen = armEnd - armStart;
+    for (final dir in const [-1.0, 1.0]) {
+      final tag = dir < 0 ? 'n' : 's';
       nBox(
-        'nexus_walkway_$axis',
+        'nexus_walkway_$tag',
         0,
-        0.008,
-        0,
-        isNs ? 3.8 : halfSpan * 1.92,
-        0.016,
-        isNs ? halfSpan * 1.92 : 3.8,
+        0.003,
+        dir * armMid,
+        3.56,
+        0.018,
+        armLen,
         HomeLobbyFinish.stone,
-        0xFF1D2E3E,
+        slatePromenade,
         HomeLobbyShape.cuboid,
         true,
       );
-    }
-
-    // 4-quadrant reflecting water mirror pools (automatically upgraded to
-    // animated SSR mirror water by VirtualHomeWorldBuilder).
-    for (final sx in const [-1.0, 1.0]) {
-      for (final sz in const [-1.0, 1.0]) {
-        final wx = sx * 6.4;
-        final wz = sz * 6.4;
+      for (final edge in const [-1.0, 1.0]) {
         nBox(
-          'nexus_water_curb_${sx.toInt()}_${sz.toInt()}',
-          wx,
-          0.008,
-          wz,
-          4.45,
-          0.016,
-          4.45,
+          'nexus_walkway_${tag}_border_${edge.toInt()}',
+          edge * 1.85,
+          0.005,
+          dir * armMid,
+          0.10,
+          0.022,
+          armLen,
           HomeLobbyFinish.trim,
-          0xFF244859,
+          bronzeTrim,
           HomeLobbyShape.cuboid,
           true,
         );
+      }
+      final ewTag = dir < 0 ? 'w' : 'e';
+      nBox(
+        'nexus_walkway_$ewTag',
+        dir * armMid,
+        0.003,
+        0,
+        armLen,
+        0.018,
+        3.56,
+        HomeLobbyFinish.stone,
+        slatePromenade,
+        HomeLobbyShape.cuboid,
+        true,
+      );
+      for (final edge in const [-1.0, 1.0]) {
         nBox(
-          'nexus_water_quad_${sx.toInt()}_${sz.toInt()}',
-          wx,
-          0.010,
-          wz,
-          4.20,
-          0.014,
-          4.20,
-          HomeLobbyFinish.stone,
-          0xFF0A2433,
+          'nexus_walkway_${ewTag}_border_${edge.toInt()}',
+          dir * armMid,
+          0.005,
+          edge * 1.85,
+          armLen,
+          0.022,
+          0.10,
+          HomeLobbyFinish.trim,
+          bronzeTrim,
           HomeLobbyShape.cuboid,
           true,
         );
       }
     }
 
-    // 8 slender observatory obelisk pillars framing the perimeter under the open
-    // star dome (non-blocking sightlines to every portal).
-    const pillarCoords = <(double, double)>[
-      (-14.6, -14.6),
-      (14.6, -14.6),
-      (-14.6, 14.6),
-      (14.6, 14.6),
-      (-15.6, -9.8),
-      (15.6, -9.8),
-      (-15.6, 9.8),
-      (15.6, 9.8),
-    ];
-    for (var i = 0; i < pillarCoords.length; i++) {
-      final (px, pz) = pillarCoords[i];
-      nBox(
-        'nexus_pillar_base_$i',
-        px,
-        0.16,
-        pz,
-        0.92,
-        0.32,
-        0.92,
-        HomeLobbyFinish.trim,
-        0xFF254556,
-        HomeLobbyShape.beveledBox,
-      );
-      nBox(
-        'nexus_pillar_shaft_$i',
-        px,
-        3.25,
-        pz,
-        0.44,
-        5.85,
-        0.44,
-        HomeLobbyFinish.stone,
-        0xFF1A2B3C,
-        HomeLobbyShape.cylinder,
-      );
-      nBox(
-        'nexus_pillar_crown_$i',
-        px,
-        6.26,
-        pz,
-        0.74,
-        0.22,
-        0.74,
-        HomeLobbyFinish.trim,
-        0xFF38BDF8,
-        HomeLobbyShape.beveledBox,
-      );
+    // 4. Four sculpted reflecting water-mirror courts (`ecosystem_nexus_water_quad_*`
+    // is upgraded to animated SSR mirror water by VirtualHomeWorldBuilder).
+    // Hollow 4-rail beveled travertine coping frames each pool cleanly without
+    // overlapping the water slab underneath.
+    for (final sx in const [-1.0, 1.0]) {
+      for (final sz in const [-1.0, 1.0]) {
+        final wx = sx * 6.4;
+        final wz = sz * 6.4;
+        final xi = sx.toInt();
+        final zi = sz.toInt();
+        const poolSize = 4.16;
+        const rimThick = 0.24;
+        const rimOffset = poolSize * 0.5 + rimThick * 0.5;
+        // North & South rim rails (span full outer width).
+        for (final rDir in const [-1.0, 1.0]) {
+          nBox(
+            'nexus_pool_curb_ns_${xi}_${zi}_${rDir.toInt()}',
+            wx,
+            0.064,
+            wz + rDir * rimOffset,
+            poolSize + rimThick * 2,
+            0.14,
+            rimThick,
+            HomeLobbyFinish.stone,
+            alabasterStone,
+            HomeLobbyShape.beveledBox,
+            true,
+          );
+          // East & West inner rails stop cleanly between N/S rails.
+          nBox(
+            'nexus_pool_curb_ew_${xi}_${zi}_${rDir.toInt()}',
+            wx + rDir * rimOffset,
+            0.064,
+            wz,
+            rimThick,
+            0.14,
+            poolSize - 0.02,
+            HomeLobbyFinish.stone,
+            alabasterStone,
+            HomeLobbyShape.beveledBox,
+            true,
+          );
+        }
+        // Subtle bronze corner water-lantern bollard at each pool's outer corner.
+        final lx = wx + sx * (poolSize * 0.5 + rimThick + 0.14);
+        final lz = wz + sz * (poolSize * 0.5 + rimThick + 0.14);
+        nBox(
+          'nexus_pool_lantern_base_${xi}_$zi',
+          lx,
+          0.22,
+          lz,
+          0.30,
+          0.44,
+          0.30,
+          HomeLobbyFinish.stone,
+          limestoneWall,
+          HomeLobbyShape.beveledBox,
+        );
+        nBox(
+          'nexus_pool_lantern_cap_${xi}_$zi',
+          lx,
+          0.51,
+          lz,
+          0.24,
+          0.12,
+          0.24,
+          HomeLobbyFinish.trim,
+          cyanInlay,
+          HomeLobbyShape.beveledBox,
+        );
+        // Reflecting water bed (strictly inside the coping basin).
+        nBox(
+          'nexus_water_quad_${xi}_$zi',
+          wx,
+          0.022,
+          wz,
+          poolSize - 0.04,
+          0.056,
+          poolSize - 0.04,
+          HomeLobbyFinish.stone,
+          0xFF0B2A3C,
+          HomeLobbyShape.cuboid,
+          true,
+        );
+      }
     }
 
-    // Place up to 8 dimensional portal shrines symmetrically around the
-    // observatory perimeter: North (-Z) first so the viewer sees glowing
-    // dimensional portals straight ahead on Frame 1.
+    // 5. Place up to 8 finished, roofed, bespoke-branded Dimensional Portal
+    // Pavilions symmetrically around the observatory perimeter (North first so
+    // the visitor faces two grand luminous gateways on Frame 1).
     const slotDefs = <(HomePortalFacing facing, double cx, double cz)>[
       (HomePortalFacing.north, -5.6, -halfSpan),
       (HomePortalFacing.north, 5.6, -halfSpan),
@@ -3682,7 +3744,7 @@ class HomeEcosystemLayout {
         room: room,
         floor: floor,
         side: isNs ? 0.0 : side,
-        z: isNs ? cz : cz,
+        z: cz,
         facing: facing,
         centerX: isNs ? cx : null,
         customHalfFrontage: shrineHalfWidth,
@@ -3690,87 +3752,170 @@ class HomeEcosystemLayout {
       );
       portals.add(portal);
 
-      // Clean dimensional shrine platform (no mall canopy, no shop display).
       final midX = (minX + maxX) * 0.5;
       final midZ = (minZ + maxZ) * 0.5;
       final w = maxX - minX;
       final d = maxZ - minZ;
       final roomZone = 'room_${room.id}';
+
+      // Shrine floor cleanly inset 0.02 m outside rotunda edge (zero seam z-fight).
       nBox(
         '${room.id}_floor',
-        midX,
+        isNs ? midX : midX + side * 0.01,
         -0.12,
-        midZ,
-        w,
+        isNs ? midZ + zSide * 0.01 : midZ,
+        w - 0.02,
         0.24,
-        d,
+        d - 0.02,
         HomeLobbyFinish.stone,
-        0xFF142230,
+        identity.floor,
         HomeLobbyShape.cuboid,
         true,
         roomZone,
       );
-      // Glowing threshold bar in the experience's signature accent color.
+
+      // Glowing threshold bar at the pavilion entrance (embedded bottom).
       nBox(
         '${room.id}_threshold_inlay',
         portal.doorX,
-        0.012,
+        0.008,
         portal.doorZ,
-        isNs ? doorHalfW * 1.9 : 0.34,
-        0.024,
-        isNs ? 0.34 : doorHalfW * 1.9,
+        isNs ? doorHalfW * 1.9 : 0.36,
+        0.028,
+        isNs ? 0.36 : doorHalfW * 1.9,
         HomeLobbyFinish.trim,
         identity.glow,
         HomeLobbyShape.cuboid,
         true,
         roomZone,
       );
-      // Low sculpted side wings flanking the portal gateway (open to the stars).
+
+      // Branded interior runner rug separated cleanly behind the threshold.
+      final rugDepth = shrineDepth - 1.35;
+      final rugCenterOffset = 0.55 + rugDepth * 0.5;
+      nBox(
+        '${room.id}_runner_rug',
+        isNs ? cx : portal.doorX + side * rugCenterOffset,
+        0.004,
+        isNs ? portal.doorZ + zSide * rugCenterOffset : cz,
+        isNs ? doorHalfW * 1.45 : rugDepth,
+        0.020,
+        isNs ? rugDepth : doorHalfW * 1.45,
+        HomeLobbyFinish.rug,
+        identity.carpet,
+        HomeLobbyShape.cuboid,
+        true,
+        roomZone,
+      );
+
+      // Uniform 4.28 m pavilion side walls stopping 0.30 m short of back wall
+      // and 0.34 m behind front entrance pilasters (zero wall intersections).
+      const wallH = 4.28;
+      final sideSpan = shrineDepth - 0.66;
+      final sideCenterOffset = 0.36 + sideSpan * 0.5;
       for (final wing in const [-1.0, 1.0]) {
         if (isNs) {
           nBox(
-            '${room.id}_wing_$wing',
+            '${room.id}_wing_${wing.toInt()}',
             cx + wing * (shrineHalfWidth - 0.14),
-            1.65,
-            midZ,
+            wallH * 0.5,
+            portal.doorZ + zSide * sideCenterOffset,
             0.26,
-            3.3,
-            shrineDepth,
+            wallH,
+            sideSpan,
             HomeLobbyFinish.plaster,
-            0xFF182838,
+            alabasterStone,
             HomeLobbyShape.beveledBox,
             false,
+            roomZone,
+          );
+          // Front sculpted entrance pilaster + glowing vertical identity blade.
+          nBox(
+            '${room.id}_pilaster_${wing.toInt()}',
+            cx + wing * (doorHalfW + 0.24),
+            wallH * 0.5,
+            portal.doorZ - zSide * 0.10,
+            0.40,
+            wallH,
+            0.40,
+            HomeLobbyFinish.stone,
+            identity.facade,
+            HomeLobbyShape.beveledBox,
+            false,
+            roomZone,
+          );
+          nBox(
+            '${room.id}_glow_blade_${wing.toInt()}',
+            cx + wing * (doorHalfW + 0.24),
+            2.05,
+            portal.doorZ - zSide * 0.33,
+            0.10,
+            3.30,
+            0.05,
+            HomeLobbyFinish.trim,
+            identity.glow,
+            HomeLobbyShape.cuboid,
+            true,
             roomZone,
           );
         } else {
           nBox(
-            '${room.id}_wing_$wing',
-            midX,
-            1.65,
+            '${room.id}_wing_${wing.toInt()}',
+            portal.doorX + side * sideCenterOffset,
+            wallH * 0.5,
             cz + wing * (shrineHalfWidth - 0.14),
-            shrineDepth,
-            3.3,
+            sideSpan,
+            wallH,
             0.26,
             HomeLobbyFinish.plaster,
-            0xFF182838,
+            alabasterStone,
             HomeLobbyShape.beveledBox,
             false,
             roomZone,
           );
+          nBox(
+            '${room.id}_pilaster_${wing.toInt()}',
+            portal.doorX - side * 0.10,
+            wallH * 0.5,
+            cz + wing * (doorHalfW + 0.24),
+            0.40,
+            wallH,
+            0.40,
+            HomeLobbyFinish.stone,
+            identity.facade,
+            HomeLobbyShape.beveledBox,
+            false,
+            roomZone,
+          );
+          nBox(
+            '${room.id}_glow_blade_${wing.toInt()}',
+            portal.doorX - side * 0.33,
+            2.05,
+            cz + wing * (doorHalfW + 0.24),
+            0.05,
+            3.30,
+            0.10,
+            HomeLobbyFinish.trim,
+            identity.glow,
+            HomeLobbyShape.cuboid,
+            true,
+            roomZone,
+          );
         }
       }
-      // Back wall behind the portal aperture so the gateway feels anchored.
+
+      // Richly anchored pavilion back wall (same 4.28 m height — no jagged tops!).
       if (isNs) {
         nBox(
           '${room.id}_back',
           cx,
-          1.95,
+          wallH * 0.5,
           portal.outerZ,
           w,
-          3.9,
+          wallH,
           0.26,
           HomeLobbyFinish.plaster,
-          0xFF111D2A,
+          identity.facade,
           HomeLobbyShape.cuboid,
           false,
           roomZone,
@@ -3779,20 +3924,99 @@ class HomeEcosystemLayout {
         nBox(
           '${room.id}_back',
           portal.outerX,
-          1.95,
+          wallH * 0.5,
           cz,
           0.26,
-          3.9,
+          wallH,
           d,
           HomeLobbyFinish.plaster,
-          0xFF111D2A,
+          identity.facade,
           HomeLobbyShape.cuboid,
           false,
           roomZone,
         );
       }
 
-      // Waypoint standing comfortably in front of the portal shrine.
+      // Finished pavilion architectural roof deck (1 cm shadow reveal above walls).
+      nBox(
+        '${room.id}_shrine_roof',
+        midX,
+        wallH + 0.16,
+        midZ,
+        isNs ? w + 0.24 : shrineDepth + 0.36,
+        0.30,
+        isNs ? shrineDepth + 0.36 : d + 0.24,
+        HomeLobbyFinish.stone,
+        alabasterStone,
+        HomeLobbyShape.beveledBox,
+        true,
+        roomZone,
+      );
+
+      // Front architectural portal arch fascia sitting cleanly between the
+      // twin pilasters behind doorSign (`y = 3.96`) + glowing branded crown bar!
+      final fasciaW = doorHalfW * 2 - 0.04;
+      if (isNs) {
+        nBox(
+          '${room.id}_portal_fascia',
+          cx,
+          3.94,
+          portal.doorZ - zSide * 0.14,
+          fasciaW,
+          0.76,
+          0.22,
+          HomeLobbyFinish.oak,
+          identity.facade,
+          HomeLobbyShape.beveledBox,
+          true,
+          roomZone,
+        );
+        nBox(
+          '${room.id}_portal_crown',
+          cx,
+          4.44,
+          portal.doorZ - zSide * 0.30,
+          w + 0.16,
+          0.14,
+          0.18,
+          HomeLobbyFinish.trim,
+          identity.glow,
+          HomeLobbyShape.beveledBox,
+          true,
+          roomZone,
+        );
+      } else {
+        nBox(
+          '${room.id}_portal_fascia',
+          portal.doorX - side * 0.14,
+          3.94,
+          cz,
+          0.22,
+          0.76,
+          fasciaW,
+          HomeLobbyFinish.oak,
+          identity.facade,
+          HomeLobbyShape.beveledBox,
+          true,
+          roomZone,
+        );
+        nBox(
+          '${room.id}_portal_crown',
+          portal.doorX - side * 0.30,
+          4.44,
+          cz,
+          0.18,
+          0.14,
+          d + 0.16,
+          HomeLobbyFinish.trim,
+          identity.glow,
+          HomeLobbyShape.beveledBox,
+          true,
+          roomZone,
+        );
+      }
+
+      // Waypoint standing comfortably in front of the portal pavilion.
       final standFrontX = isNs ? cx : cx - side * 2.6;
       final standFrontZ = isNs ? cz - zSide * 2.6 : cz;
       waypoints.add(
@@ -3802,6 +4026,571 @@ class HomeEcosystemLayout {
           standFrontX,
           standFrontZ,
           roomId: 'nexus_rotunda',
+        ),
+      );
+    }
+
+    // 6. Continuous perimeter stone balustrade terrace wall + bronze handrail
+    // along every non-portal span so the rotunda feels like a sculpted sky
+    // observatory overlooking the horizon instead of a raw slab edge.
+    void addBalustradeEdge({
+      required String prefix,
+      required bool alongX,
+      required double fixedCoord,
+      required List<(double, double)> openings,
+    }) {
+      final sorted = [...openings]..sort((a, b) => a.$1.compareTo(b.$1));
+      var cursor = -halfSpan + 1.25;
+      const limit = halfSpan - 1.25;
+      var seg = 0;
+      void emitSegment(double a, double b) {
+        final span = b - a;
+        if (span < 0.45) return;
+        final center = (a + b) * 0.5;
+        nBox(
+          '${prefix}_wall_$seg',
+          alongX ? center : fixedCoord,
+          0.52,
+          alongX ? fixedCoord : center,
+          alongX ? span : 0.22,
+          1.04,
+          alongX ? 0.22 : span,
+          HomeLobbyFinish.stone,
+          limestoneWall,
+          HomeLobbyShape.beveledBox,
+        );
+        nBox(
+          '${prefix}_rail_$seg',
+          alongX ? center : fixedCoord,
+          1.10,
+          alongX ? fixedCoord : center,
+          alongX ? span + 0.04 : 0.30,
+          0.10,
+          alongX ? 0.30 : span + 0.04,
+          HomeLobbyFinish.oak,
+          warmOak,
+          HomeLobbyShape.beveledBox,
+          true,
+        );
+        seg++;
+      }
+
+      for (final (openStart, openEnd) in sorted) {
+        emitSegment(cursor, math.min(limit, openStart - 0.10));
+        cursor = math.max(cursor, openEnd + 0.10);
+      }
+      emitSegment(cursor, limit);
+    }
+
+    List<(double, double)> portalSpans(HomePortalFacing facing) => [
+      for (final p in portals.where((p) => p.facing == facing))
+        p.isNorthSouth
+            ? (
+                p.wallCenterX - p.roomHalfFrontage,
+                p.wallCenterX + p.roomHalfFrontage,
+              )
+            : (p.z - p.roomHalfFrontage, p.z + p.roomHalfFrontage),
+    ];
+
+    addBalustradeEdge(
+      prefix: 'nexus_balustrade_n',
+      alongX: true,
+      fixedCoord: -halfSpan + 0.04,
+      openings: portalSpans(HomePortalFacing.north),
+    );
+    addBalustradeEdge(
+      prefix: 'nexus_balustrade_s',
+      alongX: true,
+      fixedCoord: halfSpan - 0.04,
+      openings: portalSpans(HomePortalFacing.south),
+    );
+    addBalustradeEdge(
+      prefix: 'nexus_balustrade_w',
+      alongX: false,
+      fixedCoord: -halfSpan + 0.04,
+      openings: portalSpans(HomePortalFacing.west),
+    );
+    addBalustradeEdge(
+      prefix: 'nexus_balustrade_e',
+      alongX: false,
+      fixedCoord: halfSpan - 0.04,
+      openings: portalSpans(HomePortalFacing.east),
+    );
+
+    // 7. Sixteen monumental perimeter observatory columns (4 grand corner piers
+    // + 12 rhythmic alabaster colonnade shafts) supporting a continuous upper
+    // ring entablature and champagne-gold luminous frieze at y = 5.10..5.72 m.
+    const cornerPiers = <(double, double)>[
+      (-15.85, -15.85),
+      (15.85, -15.85),
+      (-15.85, 15.85),
+      (15.85, 15.85),
+    ];
+    for (var i = 0; i < cornerPiers.length; i++) {
+      final (px, pz) = cornerPiers[i];
+      nBox(
+        'nexus_corner_plinth_$i',
+        px,
+        0.18,
+        pz,
+        1.04,
+        0.36,
+        1.04,
+        HomeLobbyFinish.trim,
+        antiqueBronze,
+        HomeLobbyShape.beveledBox,
+      );
+      nBox(
+        'nexus_corner_pier_$i',
+        px,
+        2.70,
+        pz,
+        0.82,
+        4.60,
+        0.82,
+        HomeLobbyFinish.stone,
+        alabasterStone,
+        HomeLobbyShape.beveledBox,
+      );
+      nBox(
+        'nexus_corner_cap_$i',
+        px,
+        5.12,
+        pz,
+        1.08,
+        0.20,
+        1.08,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+    }
+
+    const colonnadeCoords = <(double, double)>[
+      // North & South cardinal bays framing portals and triumphal arches.
+      (-11.2, -15.95),
+      (-2.05, -15.95),
+      (2.05, -15.95),
+      (11.2, -15.95),
+      (-11.2, 15.95),
+      (-2.05, 15.95),
+      (2.05, 15.95),
+      (11.2, 15.95),
+      // West & East bays flanking the central portals.
+      (-15.95, -4.15),
+      (-15.95, 4.15),
+      (15.95, -4.15),
+      (15.95, 4.15),
+    ];
+    for (var i = 0; i < colonnadeCoords.length; i++) {
+      final (px, pz) = colonnadeCoords[i];
+      nBox(
+        'nexus_pillar_base_$i',
+        px,
+        0.17,
+        pz,
+        0.74,
+        0.34,
+        0.74,
+        HomeLobbyFinish.trim,
+        antiqueBronze,
+        HomeLobbyShape.beveledBox,
+      );
+      nBox(
+        'nexus_pillar_shaft_$i',
+        px,
+        2.64,
+        pz,
+        0.44,
+        4.52,
+        0.44,
+        HomeLobbyFinish.stone,
+        alabasterStone,
+        HomeLobbyShape.cylinder,
+      );
+      nBox(
+        'nexus_pillar_crown_$i',
+        px,
+        5.02,
+        pz,
+        0.72,
+        0.20,
+        0.72,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+    }
+
+    // Continuous perimeter upper entablature tying every column & pavilion
+    // together (inward face at ±15.64 so North banner at z = -15.40 sits
+    // cleanly in front; E/W beams stop short of N/S beams -> zero z-fighting).
+    for (final sign in const [-1.0, 1.0]) {
+      final tag = sign < 0 ? 'n' : 's';
+      nBox(
+        'nexus_entablature_ns_$tag',
+        0,
+        5.46,
+        sign * 15.95,
+        32.5,
+        0.44,
+        0.62,
+        HomeLobbyFinish.stone,
+        alabasterStone,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+      nBox(
+        'nexus_frieze_ns_$tag',
+        0,
+        5.76,
+        sign * 15.95,
+        32.6,
+        0.10,
+        0.68,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.cuboid,
+        true,
+      );
+      final ewTag = sign < 0 ? 'w' : 'e';
+      nBox(
+        'nexus_entablature_ew_$ewTag',
+        sign * 15.95,
+        5.46,
+        0,
+        0.62,
+        0.44,
+        31.20,
+        HomeLobbyFinish.stone,
+        alabasterStone,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+      nBox(
+        'nexus_frieze_ew_$ewTag',
+        sign * 15.95,
+        5.76,
+        0,
+        0.68,
+        0.10,
+        31.14,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.cuboid,
+        true,
+      );
+    }
+
+    // North Triumphal Nexus Monument Arch cleanly backing the `NEXUS VRLIZATE`
+    // emblem sign (`y = 5.15, z = -15.40`, front face at `-15.47` -> 7 cm crisp
+    // relief!) so the emblem is anchored on real monumental architecture.
+    nBox(
+      'nexus_triumphal_arch_backing',
+      0,
+      5.18,
+      -15.55,
+      5.4,
+      1.14,
+      0.16,
+      HomeLobbyFinish.oak,
+      0xFF1E3246,
+      HomeLobbyShape.beveledBox,
+      true,
+    );
+    nBox(
+      'nexus_triumphal_arch_crest',
+      0,
+      5.98,
+      -15.72,
+      4.6,
+      0.26,
+      0.40,
+      HomeLobbyFinish.trim,
+      bronzeTrim,
+      HomeLobbyShape.beveledBox,
+      true,
+    );
+    nBox(
+      'nexus_triumphal_arch_beacon',
+      0,
+      6.22,
+      -15.72,
+      2.6,
+      0.12,
+      0.24,
+      HomeLobbyFinish.trim,
+      cyanInlay,
+      HomeLobbyShape.cuboid,
+      true,
+    );
+
+    // 8. Continuous Cross-Lapped Observatory Timber Beams & Raised Open-Sky
+    // Skylight Oculus (`y = 5.9..7.9 m`) — every beam connects solidly from
+    // the perimeter entablature to the central open-sky Oculus crown (zero
+    // disconnected floating pieces) while letting the vivid sky pour inside.
+    const oculusHalf = 7.4;
+    // Lower N-S continuous tie beams resting solidly over North/South entablature.
+    for (final sx in const [-1.0, 1.0]) {
+      final tag = sx < 0 ? 'w' : 'e';
+      nBox(
+        'nexus_pergola_tie_ns_$tag',
+        sx * oculusHalf,
+        6.04,
+        0,
+        0.42,
+        0.34,
+        32.4,
+        HomeLobbyFinish.oak,
+        warmOak,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+      nBox(
+        'nexus_pergola_soffit_ns_$tag',
+        sx * oculusHalf,
+        5.84,
+        0,
+        0.46,
+        0.04,
+        31.2,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.cuboid,
+        true,
+      );
+    }
+    // Cross-lapped E-W continuous beams resting cleanly atop the N-S beams.
+    for (final sz in const [-1.0, 1.0]) {
+      final tag = sz < 0 ? 'n' : 's';
+      nBox(
+        'nexus_pergola_tie_ew_$tag',
+        0,
+        6.42,
+        sz * oculusHalf,
+        32.4,
+        0.34,
+        0.42,
+        HomeLobbyFinish.oak,
+        warmOak,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+      // Flanking sunlit pergola louver rafters spanning cleanly between the
+      // two N-S tie beams over the North & South arrival bays.
+      nBox(
+        'nexus_pergola_louver_$tag',
+        0,
+        6.40,
+        sz * 11.6,
+        oculusHalf * 2 + 0.60,
+        0.26,
+        0.28,
+        HomeLobbyFinish.oak,
+        warmOak,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+    }
+    // Four sculptural alabaster-and-bronze corner posts rising solidly from the
+    // 4 beam intersections up to support the raised open-sky Oculus crown.
+    for (final sx in const [-1.0, 1.0]) {
+      for (final sz in const [-1.0, 1.0]) {
+        nBox(
+          'nexus_oculus_post_${sx.toInt()}_${sz.toInt()}',
+          sx * oculusHalf,
+          7.04,
+          sz * oculusHalf,
+          0.48,
+          0.84,
+          0.48,
+          HomeLobbyFinish.stone,
+          alabasterStone,
+          HomeLobbyShape.beveledBox,
+          true,
+        );
+      }
+    }
+    // Raised Open-Sky Oculus Skylight Crown (14.1 m × 14.1 m open sky aperture).
+    for (final sign in const [-1.0, 1.0]) {
+      final tag = sign < 0 ? 'n' : 's';
+      nBox(
+        'nexus_oculus_beam_ns_$tag',
+        0,
+        7.68,
+        sign * oculusHalf,
+        oculusHalf * 2 + 0.68,
+        0.38,
+        0.58,
+        HomeLobbyFinish.oak,
+        warmOak,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+      nBox(
+        'nexus_oculus_trim_ns_$tag',
+        0,
+        7.92,
+        sign * oculusHalf,
+        oculusHalf * 2 + 0.74,
+        0.08,
+        0.66,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.cuboid,
+        true,
+      );
+      final ewTag = sign < 0 ? 'w' : 'e';
+      nBox(
+        'nexus_oculus_beam_ew_$ewTag',
+        sign * oculusHalf,
+        7.68,
+        0,
+        0.58,
+        0.38,
+        oculusHalf * 2 - 0.62,
+        HomeLobbyFinish.oak,
+        warmOak,
+        HomeLobbyShape.beveledBox,
+        true,
+      );
+      nBox(
+        'nexus_oculus_trim_ew_$ewTag',
+        sign * oculusHalf,
+        7.92,
+        0,
+        0.66,
+        0.08,
+        oculusHalf * 2 - 0.68,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.cuboid,
+        true,
+      );
+    }
+
+    // 9. Four sculpted corner botanical groves (travertine planters + carved
+    // botanical trees) tucked cleanly into the 4 outer diagonal alcoves.
+    const gardenCoords = <(String, double, double)>[
+      ('nw', -12.4, -12.4),
+      ('ne', 12.4, -12.4),
+      ('sw', -12.4, 12.4),
+      ('se', 12.4, 12.4),
+    ];
+    for (final (tag, gx, gz) in gardenCoords) {
+      nBox(
+        'nexus_planter_$tag',
+        gx,
+        0.28,
+        gz,
+        1.92,
+        0.56,
+        1.92,
+        HomeLobbyFinish.stone,
+        limestoneWall,
+        HomeLobbyShape.beveledBox,
+      );
+      nBox(
+        'nexus_planter_rim_$tag',
+        gx,
+        0.61,
+        gz,
+        2.06,
+        0.10,
+        2.06,
+        HomeLobbyFinish.trim,
+        bronzeTrim,
+        HomeLobbyShape.beveledBox,
+      );
+      nBox(
+        'nexus_planter_soil_$tag',
+        gx,
+        0.665,
+        gz,
+        1.70,
+        0.012,
+        1.70,
+        HomeLobbyFinish.plaster,
+        0xFF4F4236,
+      );
+      if (worldObjects == null) {
+        objects.add(
+          HomeWorldObjects.placeTree(
+            id: 'nexus_tree_$tag',
+            x: gx,
+            z: gz,
+            y: 0.67,
+            mirrored: gx < 0,
+            scale: 0.92,
+          ),
+        );
+      }
+    }
+    for (final entity in objects.entities) {
+      boxes.addAll(HomeWorldObjects.boxesFor(entity));
+    }
+
+    // 10. Four sculpted oak-and-bronze interactive scenic benches beside the
+    // outer water mirror promenades (100% clear of walkways, portals & exhibits).
+    final seats = <HomeInteractiveSeat>[];
+    const benchSpecs = <(String, String, double, double, double)>[
+      ('nexus_bench_nw', 'Banca del Espejo Norte-Oeste', -9.85, -6.4, 1.0),
+      ('nexus_bench_ne', 'Banca del Espejo Norte-Este', 9.85, -6.4, -1.0),
+      ('nexus_bench_sw', 'Banca del Espejo Sur-Oeste', -9.85, 6.4, 1.0),
+      ('nexus_bench_se', 'Banca del Espejo Sur-Este', 9.85, 6.4, -1.0),
+    ];
+    for (final (id, label, bx, bz, faceX) in benchSpecs) {
+      nBox(
+        '${id}_seat',
+        bx,
+        0.44,
+        bz,
+        0.68,
+        0.14,
+        2.40,
+        HomeLobbyFinish.oak,
+        warmOak,
+        HomeLobbyShape.beveledBox,
+      );
+      nBox(
+        '${id}_back',
+        bx - faceX * 0.30,
+        0.82,
+        bz,
+        0.12,
+        0.60,
+        2.40,
+        HomeLobbyFinish.oak,
+        warmOak,
+        HomeLobbyShape.beveledBox,
+      );
+      for (final fz in const [-0.88, 0.88]) {
+        nBox(
+          '${id}_foot_${fz.sign.toInt()}',
+          bx,
+          0.18,
+          bz + fz,
+          0.48,
+          0.36,
+          0.14,
+          HomeLobbyFinish.trim,
+          antiqueBronze,
+        );
+      }
+      seats.add(
+        HomeInteractiveSeat(
+          id: id,
+          label: label,
+          x: bx + faceX * 0.14,
+          z: bz,
+          lookAtX: 0.0,
+          lookAtZ: 0.0,
+          standUpX: bx + faceX * 0.92,
+          standUpZ: bz,
+          width: 0.88,
+          depth: 2.50,
         ),
       );
     }
@@ -3825,6 +4614,7 @@ class HomeEcosystemLayout {
       objects.entities,
       waypoints,
       elevations: elevations,
+      seats: seats,
     );
   }
 

@@ -12,6 +12,7 @@ import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
 import 'home_peer_presence.dart';
 import 'home_plaza_crowd.dart';
+import 'home_wall_mural.dart';
 import 'vr_demo_library_model.dart';
 import '../ecosystem/vr_home_ecosystem_room.dart';
 import '../ecosystem/vr_home_room_presentation.dart';
@@ -235,13 +236,17 @@ class VrHomeSpatialBindings {
     this.onRegisterSpatialMenuToggle,
     this.roomPlanesProvider,
     this.onExhibitSelected,
+    this.onWallMuralSelected,
+    this.wallMuralsListenable,
     this.onCustomDockAction,
+    Iterable<HomeWallMural> wallMurals = const [],
     Iterable<(String, String)> extraDockActions = const [],
     Iterable<VrHomePrompt> prompts = const [],
     Iterable<HomeExhibit> exhibits = const [],
     List<VrHomeEcosystemRoom> ecosystemRooms = const [],
     Iterable<VrWorldEntity>? worldObjects,
-  }) : extraDockActions = List<(String, String)>.unmodifiable(extraDockActions),
+  }) : wallMurals = List<HomeWallMural>.unmodifiable(wallMurals),
+       extraDockActions = List<(String, String)>.unmodifiable(extraDockActions),
        prompts = List<VrHomePrompt>.unmodifiable(prompts),
        exhibits = List<HomeExhibit>.unmodifiable(exhibits),
        ecosystemRooms = List<VrHomeEcosystemRoom>.unmodifiable(ecosystemRooms),
@@ -411,6 +416,9 @@ class VrHomeSpatialBindings {
   /// magnetic real-world wall snapping when dragging the Giant 3D Screen Menu.
   final List<VrRoomPlane> Function()? roomPlanesProvider;
   final bool Function(BuildContext, HomeExhibit)? onExhibitSelected;
+  final void Function(BuildContext, HomeWallMural)? onWallMuralSelected;
+  final ValueListenable<List<HomeWallMural>>? wallMuralsListenable;
+  final List<HomeWallMural> wallMurals;
   final void Function(BuildContext, String actionId)? onCustomDockAction;
   final List<(String, String)> extraDockActions;
   final List<VrHomePrompt> prompts;

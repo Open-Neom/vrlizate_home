@@ -39,6 +39,7 @@ import 'home_plaza_interactive_props.dart';
 import 'home_surface_textures.dart';
 import 'home_showcase.dart';
 import 'home_walk_space.dart';
+import 'home_wall_mural.dart';
 import 'virtual_home_models.dart';
 
 /// Static living-room architecture behind Home's world-locked app library.
@@ -71,6 +72,7 @@ class VirtualHomeWorldBuilder {
 
   VirtualHomeWorldBuilder({
     Iterable<HomeExhibit> exhibits = const [],
+    Iterable<HomeWallMural> wallMurals = const [],
     Iterable<VrHomeEcosystemRoom> ecosystemRooms = const [],
     this.theme = VrHomeThemeData.aurora,
     VrHomeLighting? lighting,
@@ -81,6 +83,7 @@ class VirtualHomeWorldBuilder {
     this.plazaBannerText,
   }) : _lighting = lighting?.at(DateTime.now()),
        exhibits = List<HomeExhibit>.unmodifiable(exhibits),
+       _wallMurals = List<HomeWallMural>.unmodifiable(wallMurals),
        ecosystemLayout =
            customEcosystemLayout ??
            HomeEcosystemLayout(
@@ -89,6 +92,8 @@ class VirtualHomeWorldBuilder {
              topology: plazaTopology,
            );
   final List<HomeExhibit> exhibits;
+  List<HomeWallMural> _wallMurals;
+  List<HomeWallMural> get wallMurals => _wallMurals;
 
   /// Keep freestanding displays solid without drawing the collision boxes.
   HomeWalkSpace createWalkSpace() => HomeWalkSpace(
@@ -112,6 +117,7 @@ class VirtualHomeWorldBuilder {
 
   Scene? _scene;
   Node? _environmentRoot;
+  Node? _ambientMotesNode;
   DirectionalLight? _sunLight;
   Node? _sunNode;
   VrHomeLighting? _lighting;
@@ -183,7 +189,13 @@ class VirtualHomeWorldBuilder {
       vm.Vector3.all(1),
     );
     _baseFogColor = sky.horizonColor.clone();
-    _baseFogDensity = phase == VrHomeLighting.night ? .0036 : .003;
+    final (fogDensity, fogMaxOpacity) = switch (phase) {
+      VrHomeLighting.day => (0.0012, 0.18),
+      VrHomeLighting.dawn || VrHomeLighting.dusk => (0.0018, 0.26),
+      VrHomeLighting.night => (0.0024, 0.32),
+      VrHomeLighting.automatic => (0.0018, 0.24),
+    };
+    _baseFogDensity = fogDensity;
     _lastImmersionRoomId = null;
     _lastImmersionStrength = -1;
     _immersionFogDirty = false;
@@ -191,14 +203,17 @@ class VirtualHomeWorldBuilder {
       enabled: true,
       color: sky.horizonColor,
       density: _baseFogDensity,
-      maxOpacity: .42,
-      heightFalloff: .045,
-      cutoffDistance: 220,
-      skyColorInfluence: .24,
+      maxOpacity: fogMaxOpacity,
+      heightFalloff: .052,
+      cutoffDistance: 240,
+      skyColorInfluence: phase == VrHomeLighting.day ? .30 : .24,
       sunInScatter: .1,
     ).applyTo(scene);
     if (phase == VrHomeLighting.night) {
       unawaited(_applyStellarSky(scene, _generation));
+    } else if (_ambientMotesNode != null) {
+      _ambientMotesNode!.parent?.remove(_ambientMotesNode!);
+      _ambientMotesNode = null;
     }
   }
 
@@ -212,6 +227,10 @@ class VirtualHomeWorldBuilder {
     double.infinity,
   );
   final Map<Node, HomeExhibit> _exhibits = Map.identity();
+  final Map<Node, HomeWallMural> _murals = Map.identity();
+  final Map<String, Node> _muralGroups = {};
+  final Map<String, Node> _muralScreenNodes = {};
+  int _muralGeneration = 0;
   final Map<Node, VrHomeEcosystemRoom> _rooms = Map.identity();
   final Set<Node> _occluders = Set.identity();
   final List<_HomeArchitectureVariant> _architecture = [];
@@ -395,6 +414,8 @@ class VirtualHomeWorldBuilder {
 
   HomeExhibit? exhibitFor(Node? node) => _exhibits[node];
   bool ownsExhibitNode(Node node) => _exhibits.containsKey(node);
+  HomeWallMural? muralFor(Node? node) => _murals[node];
+  bool ownsMuralNode(Node node) => _murals.containsKey(node);
   bool blocksPointer(Node node) => _occluders.contains(node);
   VrHomeEcosystemRoom? roomFor(Node? node) => _rooms[node];
   bool ownsRoomNode(Node node) => _rooms.containsKey(node);
@@ -428,12 +449,17 @@ class VirtualHomeWorldBuilder {
     pedestals.clear();
     _hoveredWaypoint = null;
     _exhibits.clear();
+    _murals.clear();
+    _muralGroups.clear();
+    _muralScreenNodes.clear();
+    _muralGeneration++;
     _rooms.clear();
     _roomPortals.clear();
     _immersionFogDirty = false;
     _lastImmersionRoomId = null;
     _lastImmersionStrength = -1.0;
     _occluders.clear();
+    _ambientMotesNode = null;
     _architecture.clear();
     _elevationVariant = null;
     _bakedArchitecture = bakedArchitecture ?? !enableShadows;
@@ -457,10 +483,12 @@ class VirtualHomeWorldBuilder {
     }
     _setupWaypoints(root);
     _setupExhibits(root);
+    _setupWallMurals(root);
     _setupEcosystem(root);
     _setupShowcases(scene, root);
     scene.add(root);
     _setupLabels(scene, root, generation);
+    _refreshWallMuralScreens(generation, _muralGeneration);
     _attachPortalAndAmbientParticles(scene, root, generation);
   }
 
@@ -537,7 +565,9 @@ class VirtualHomeWorldBuilder {
     Node root,
     int generation,
   ) {
-    if (!_isDarkAtmosphere) return;
+    final spawnMotes = _usesStars;
+    final hasPortals = _roomPortals.isNotEmpty;
+    if (!spawnMotes && !hasPortals) return;
     final preset = switch (_textureTier) {
       VrQualityTier.low => VrQualityPreset.low,
       VrQualityTier.high => VrQualityPreset.high,
@@ -548,12 +578,16 @@ class VirtualHomeWorldBuilder {
     unawaited(() async {
       await Scene.initializeStaticResources();
       if (generation != _generation || !Scene.isReadyToRender) return;
-      final motes = VrParticles.dustMotes(
-        budget,
-        seed: 21,
-        halfExtents: vm.Vector3(10.0, 2.6, 10.0),
-      )..localTransform = vm.Matrix4.translationValues(0, 2.2, 0);
-      root.add(motes);
+      if (spawnMotes && _usesStars) {
+        final motes = VrParticles.dustMotes(
+          budget,
+          seed: 21,
+          halfExtents: vm.Vector3(10.0, 2.6, 10.0),
+        )..localTransform = vm.Matrix4.translationValues(0, 2.2, 0);
+        _ambientMotesNode?.parent?.remove(_ambientMotesNode!);
+        _ambientMotesNode = motes;
+        root.add(motes);
+      }
       final maxSwirls = math.min(_roomPortals.length, 8);
       for (var i = 0; i < maxSwirls; i++) {
         final rig = _roomPortals[i];
@@ -810,12 +844,15 @@ class VirtualHomeWorldBuilder {
       _occluders.add(node);
     }
     if (ecosystemLayout.elevations.isNotEmpty) {
+      final isNexus = ecosystemLayout.rooms.any((r) => r.id == 'nexus_rotunda');
       final elevationNode = Node(name: 'lobby_elevation_surfaces')
         ..shadowStatic = true;
       final variant = _HomeElevationVariant(
         node: elevationNode,
         elevations: ecosystemLayout.elevations,
-        color: isDark
+        color: isNexus
+            ? 0xFFD0C8BA
+            : isDark
             ? (isMidnight ? 0xFF3B384C : 0xFF1C2D3C)
             : 0xFFE5DDD0,
         pbrMaterial: materials[HomeLobbyFinish.stone]!,
@@ -926,7 +963,7 @@ class VirtualHomeWorldBuilder {
     final waterBoxes = ecosystemLayout.boxes
         .where(
           (b) =>
-              b.name.startsWith('ecosystem_nexus_water_') ||
+              b.name.startsWith('ecosystem_nexus_water_quad_') ||
               b.name.startsWith('ecosystem_marina_canal_water_') ||
               b.name.startsWith('ecosystem_artz_water_mirror_') ||
               b.name == 'ecosystem_marina_oculus_water' ||
@@ -943,9 +980,9 @@ class VirtualHomeWorldBuilder {
             ? CylinderGeometry(
                 topRadius: wb.width * 0.5,
                 bottomRadius: wb.width * 0.5,
-                height: 0.016,
+                height: 0.012,
               )
-            : CuboidGeometry(vm.Vector3(wb.width, 0.016, wb.depth));
+            : CuboidGeometry(vm.Vector3(wb.width, 0.012, wb.depth));
         root.add(
           Node(
               name: '${wb.name}_ssr_mirror',
@@ -953,7 +990,7 @@ class VirtualHomeWorldBuilder {
             )
             ..localTransform = vm.Matrix4.translationValues(
               wb.x,
-              wb.y + 0.008,
+              wb.y + wb.height * 0.5 + 0.008,
               wb.z,
             )
             ..raycastable = false
@@ -1119,7 +1156,7 @@ class VirtualHomeWorldBuilder {
     // memory tiny while replacing flat wall TV-boards with true 3D gateways.
     final jambGeo = CuboidGeometry(vm.Vector3(0.22, 2.94, 0.28));
     final lintelGeo = CuboidGeometry(vm.Vector3(2.60, 0.24, 0.34));
-    final stepGeo = CuboidGeometry(vm.Vector3(2.48, 0.10, 0.76));
+    final stepGeo = CuboidGeometry(vm.Vector3(2.08, 0.10, 0.72));
     final stripGeo = CuboidGeometry(vm.Vector3(0.045, 2.72, 0.05));
     final membraneGeo = CuboidGeometry(vm.Vector3(2.06, 2.76, 0.08));
     final outerRingGeo = RingGeometry(
@@ -1384,13 +1421,302 @@ class VirtualHomeWorldBuilder {
         double y,
         double z, {
         PhysicallyBasedMaterial? overrideMaterial,
+        double rotX = 0,
+        double rotY = 0,
+        double rotZ = 0,
       }) {
+        final transform = vm.Matrix4.translationValues(x, y, z);
+        if (rotY != 0) transform.rotateY(rotY);
+        if (rotX != 0) transform.rotateX(rotX);
+        if (rotZ != 0) transform.rotateZ(rotZ);
         final node = Node(
           name: '${exhibit.id}_$name',
           mesh: Mesh(geometry, overrideMaterial ?? material),
-        )..localTransform = vm.Matrix4.translationValues(x, y, z);
+        )..localTransform = transform;
         group.add(node);
         _exhibits[node] = exhibit;
+      }
+
+      final isNexusMonolith = exhibit.id.startsWith('nexus_');
+      if (isNexusMonolith) {
+        final plinthStoneMat = _matte(
+          0xFFE2DACB,
+          roughness: 0.48,
+          metallic: 0.08,
+        );
+        final bronzeFrameMat = _matte(
+          0xFFC8A45D,
+          roughness: 0.26,
+          metallic: 0.78,
+        );
+        // Grounded stepped architectural plinth + beveled pedestal + twin
+        // bronze support columns anchoring the placard cleanly (zero floating).
+        part(
+          'plinth_step',
+          CuboidGeometry(vm.Vector3(1.62, 0.14, 0.62)),
+          0,
+          0.07,
+          0,
+          overrideMaterial: plinthStoneMat,
+        );
+        part(
+          'pedestal',
+          _GalleryStone.pedestal.mesh,
+          0,
+          0.56,
+          0,
+          overrideMaterial: pedestalMaterial,
+        );
+        part(
+          'collar_glow',
+          CuboidGeometry(vm.Vector3(0.64, 0.055, 0.52)),
+          0,
+          1.06,
+          0,
+          overrideMaterial: glowMaterial,
+        );
+        for (final side in const [-1.0, 1.0]) {
+          part(
+            'frame_strut_${side < 0 ? 'l' : 'r'}',
+            CylinderGeometry(topRadius: 0.036, bottomRadius: 0.044, height: 1.82),
+            side * 0.74,
+            1.05,
+            0.04,
+            overrideMaterial: bronzeFrameMat,
+          );
+          part(
+            'strut_cap_${side < 0 ? 'l' : 'r'}',
+            SphereGeometry(radius: 0.055, segments: 12, rings: 8),
+            side * 0.74,
+            2.32,
+            0.04,
+            overrideMaterial: glowMaterial,
+          );
+        }
+        part(
+          'crest_bar',
+          CuboidGeometry(vm.Vector3(1.56, 0.055, 0.10)),
+          0,
+          2.33,
+          0.04,
+          overrideMaterial: glowMaterial,
+        );
+        // Bespoke sculpted 3D floating emblem sculpture inside the totem arch.
+        switch (exhibit.id) {
+          case 'nexus_youtube_360':
+            part(
+              'dome_360',
+              SphereGeometry(radius: 0.25, segments: 24, rings: 16),
+              0,
+              1.46,
+              0,
+              overrideMaterial: glowMaterial,
+            );
+            part(
+              'equator_ring',
+              RingGeometry(innerRadius: 0.33, outerRadius: 0.40, segments: 32),
+              0,
+              1.46,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: 0.42,
+              rotZ: 0.22,
+            );
+            part(
+              'cinema_lens',
+              CylinderGeometry(topRadius: 0.09, bottomRadius: 0.11, height: 0.13),
+              0,
+              1.46,
+              0.22,
+              overrideMaterial: pedestalMaterial,
+              rotX: math.pi / 2,
+            );
+          case 'nexus_free_tv':
+            part(
+              'broadcast_screen',
+              CuboidGeometry(vm.Vector3(0.68, 0.38, 0.08)),
+              0,
+              1.46,
+              0,
+              overrideMaterial: glowMaterial,
+            );
+            part(
+              'broadcast_bezel',
+              CuboidGeometry(vm.Vector3(0.74, 0.44, 0.05)),
+              0,
+              1.46,
+              -0.02,
+              overrideMaterial: pedestalMaterial,
+            );
+            part(
+              'signal_ring',
+              RingGeometry(innerRadius: 0.36, outerRadius: 0.42, segments: 32),
+              0,
+              1.46,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: math.pi / 2 - 0.35,
+            );
+          case 'nexus_selma':
+            part(
+              'sanctuary_crystal',
+              CuboidGeometry(vm.Vector3(0.30, 0.30, 0.30)),
+              0,
+              1.48,
+              0,
+              overrideMaterial: glowMaterial,
+              rotX: math.pi / 4,
+              rotZ: math.pi / 4,
+            );
+            part(
+              'sanctuary_halo',
+              RingGeometry(innerRadius: 0.34, outerRadius: 0.41, segments: 32),
+              0,
+              1.46,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: 0.32,
+            );
+          case 'nexus_riviera':
+            part(
+              'gt_chassis',
+              CuboidGeometry(vm.Vector3(0.62, 0.13, 0.32)),
+              0,
+              1.38,
+              0,
+              overrideMaterial: material,
+            );
+            part(
+              'gt_cockpit',
+              SphereGeometry(radius: 0.15, segments: 18, rings: 12),
+              0,
+              1.48,
+              -0.02,
+              overrideMaterial: glowMaterial,
+            );
+            part(
+              'speed_ring',
+              RingGeometry(innerRadius: 0.32, outerRadius: 0.40, segments: 32),
+              0,
+              1.48,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: math.pi / 2,
+            );
+          case 'nexus_underrun':
+            part(
+              'cyber_core',
+              CuboidGeometry(vm.Vector3(0.28, 0.28, 0.28)),
+              0,
+              1.46,
+              0,
+              overrideMaterial: glowMaterial,
+              rotX: 0.55,
+              rotY: 0.78,
+            );
+            part(
+              'reticle_outer',
+              RingGeometry(innerRadius: 0.33, outerRadius: 0.40, segments: 28),
+              0,
+              1.46,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: math.pi / 2 + 0.25,
+            );
+            part(
+              'reticle_inner',
+              RingGeometry(innerRadius: 0.23, outerRadius: 0.28, segments: 24),
+              0,
+              1.46,
+              0,
+              overrideMaterial: glowMaterial,
+              rotX: 0.35,
+            );
+          case 'nexus_vmudras':
+            part(
+              'lotus_orb',
+              SphereGeometry(radius: 0.22, segments: 22, rings: 14),
+              0,
+              1.46,
+              0,
+              overrideMaterial: glowMaterial,
+            );
+            part(
+              'mudra_ring_a',
+              RingGeometry(innerRadius: 0.30, outerRadius: 0.36, segments: 32),
+              0,
+              1.46,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: 0.50,
+              rotZ: 0.35,
+            );
+            part(
+              'mudra_ring_b',
+              RingGeometry(innerRadius: 0.34, outerRadius: 0.40, segments: 32),
+              0,
+              1.46,
+              0,
+              overrideMaterial: glowMaterial,
+              rotX: -0.45,
+              rotZ: -0.35,
+            );
+          case 'nexus_photos':
+            part(
+              'stereo_frame_l',
+              CuboidGeometry(vm.Vector3(0.34, 0.24, 0.05)),
+              -0.15,
+              1.46,
+              0.04,
+              overrideMaterial: glowMaterial,
+              rotY: 0.20,
+            );
+            part(
+              'stereo_frame_r',
+              CuboidGeometry(vm.Vector3(0.34, 0.24, 0.05)),
+              0.15,
+              1.46,
+              -0.04,
+              overrideMaterial: material,
+              rotY: -0.20,
+            );
+            part(
+              'aperture_ring',
+              RingGeometry(innerRadius: 0.34, outerRadius: 0.41, segments: 32),
+              0,
+              1.46,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: math.pi / 2,
+            );
+          default:
+            part(
+              'monolith_orb',
+              SphereGeometry(radius: 0.24, segments: 20, rings: 14),
+              0,
+              1.46,
+              0,
+              overrideMaterial: glowMaterial,
+            );
+            part(
+              'monolith_ring',
+              RingGeometry(innerRadius: 0.32, outerRadius: 0.40, segments: 28),
+              0,
+              1.46,
+              0,
+              overrideMaterial: bronzeFrameMat,
+              rotX: 0.40,
+            );
+        }
+        part(
+          'placard',
+          CuboidGeometry(vm.Vector3(1.66, 0.42, 0.08)),
+          0,
+          2.08,
+          0.04,
+          overrideMaterial: pedestalMaterial,
+        );
+        continue;
       }
 
       switch (exhibit.id) {
@@ -1644,6 +1970,161 @@ class VirtualHomeWorldBuilder {
     }
   }
 
+  void _setupWallMurals(Node root) {
+    if (_wallMurals.isEmpty) return;
+    final frameMat = _matte(0xFF142133, roughness: 0.36, metallic: 0.42);
+    final bronzeMat = _matte(0xFFC8A45D, roughness: 0.26, metallic: 0.78);
+    for (final mural in _wallMurals) {
+      final group = Node(name: 'wall_mural_${mural.id}')
+        ..localTransform = (vm.Matrix4.translationValues(
+          mural.x,
+          mural.y,
+          mural.z,
+        )..rotateY(mural.yaw));
+      root.add(group);
+      _muralGroups[mural.id] = group;
+
+      final accentMat = _matte(
+        mural.accentColor,
+        roughness: 0.22,
+        metallic: 0.28,
+        emissiveBoost: 0.38,
+      );
+
+      void addFramePart(
+        String suffix,
+        Geometry geo,
+        PhysicallyBasedMaterial mat,
+        double lx,
+        double ly,
+        double lz,
+      ) {
+        final node = Node(
+          name: 'wall_mural_${mural.id}_$suffix',
+          mesh: Mesh(geo, mat),
+        )
+          ..localTransform = vm.Matrix4.translationValues(lx, ly, lz)
+          ..shadowCastingMode = ShadowCastingMode.off;
+        group.add(node);
+        _murals[node] = mural;
+      }
+
+      // Main recessed obsidian-slate architectural backing board (front at z=+0.04).
+      addFramePart(
+        'backing',
+        CuboidGeometry(vm.Vector3(mural.width + 0.20, mural.height + 0.20, 0.12)),
+        frameMat,
+        0,
+        0,
+        -0.02,
+      );
+      // Champagne-bronze top & bottom cornice bars (strictly outside backing).
+      for (final side in const [-1.0, 1.0]) {
+        addFramePart(
+          'bezel_${side < 0 ? 'b' : 't'}',
+          CuboidGeometry(vm.Vector3(mural.width + 0.28, 0.06, 0.15)),
+          bronzeMat,
+          0,
+          side * (mural.height * 0.5 + 0.135),
+          -0.01,
+        );
+        // Vertical glowing accent edge strips (strictly outside backing).
+        addFramePart(
+          'glow_${side < 0 ? 'l' : 'r'}',
+          CuboidGeometry(vm.Vector3(0.05, mural.height + 0.16, 0.14)),
+          accentMat,
+          side * (mural.width * 0.5 + 0.13),
+          0,
+          -0.01,
+        );
+      }
+      // Optional slender bronze pedestal struts anchoring freestanding murals.
+      if (mural.standHeight > 0.05) {
+        final strutY = -(mural.height * 0.5 + 0.17 + mural.standHeight * 0.5);
+        for (final side in const [-1.0, 1.0]) {
+          addFramePart(
+            'strut_${side < 0 ? 'l' : 'r'}',
+            CylinderGeometry(
+              topRadius: 0.042,
+              bottomRadius: 0.052,
+              height: mural.standHeight,
+            ),
+            bronzeMat,
+            side * (mural.width * 0.36),
+            strutY,
+            -0.02,
+          );
+        }
+      }
+    }
+  }
+
+  /// Refreshes the displayed regional headlines/events on mounted wall murals
+  /// in-place without rebuilding any surrounding 3D world geometry.
+  void updateWallMurals(Iterable<HomeWallMural> nextMurals) {
+    _wallMurals = List<HomeWallMural>.unmodifiable(nextMurals);
+    final byId = <String, HomeWallMural>{
+      for (final m in _wallMurals) m.id: m,
+    };
+    for (final entry in _murals.entries.toList()) {
+      final updated = byId[entry.value.id];
+      if (updated != null) {
+        _murals[entry.key] = updated;
+      }
+    }
+    final muralGen = ++_muralGeneration;
+    if (_environmentRoot == null) return;
+    if (_muralGroups.isEmpty && _wallMurals.isNotEmpty) {
+      _setupWallMurals(_environmentRoot!);
+    }
+    unawaited(_refreshWallMuralScreens(_generation, muralGen));
+  }
+
+  Future<void> _refreshWallMuralScreens(
+    int generation,
+    int muralGeneration,
+  ) async {
+    if (_wallMurals.isEmpty) return;
+    try {
+      await Scene.initializeStaticResources();
+      if (!Scene.isReadyToRender ||
+          generation != _generation ||
+          muralGeneration != _muralGeneration) {
+        return;
+      }
+      for (final mural in _wallMurals) {
+        final group = _muralGroups[mural.id];
+        if (group == null) continue;
+        final bitmap = await HomeWallMuralRaster.rasterize(mural);
+        if (generation != _generation || muralGeneration != _muralGeneration) {
+          return;
+        }
+        final previous = _muralScreenNodes.remove(mural.id);
+        if (previous != null) {
+          _murals.remove(previous);
+          previous.parent?.remove(previous);
+        }
+        final screen = VrTextLabel.fromBitmap(
+          bitmap,
+          mural.title,
+          center: vm.Vector3.zero(),
+          height: math.min(mural.height, mural.width / bitmap.aspect),
+          name: 'wall_mural_${mural.id}_screen',
+        );
+        screen.node
+          ..localTransform = (vm.Matrix4.translationValues(0, 0, 0.065)
+            ..rotateX(math.pi / 2)
+            ..scaleByVector3(vm.Vector3(-1, 1, 1)))
+          ..shadowCastingMode = ShadowCastingMode.off;
+        group.add(screen.node);
+        _muralScreenNodes[mural.id] = screen.node;
+        _murals[screen.node] = mural;
+      }
+    } catch (error) {
+      debugPrint('Home wall murals unavailable: $error');
+    }
+  }
+
   Future<void> _setupLabels(Scene scene, Node root, int generation) async {
     try {
       await Scene.initializeStaticResources();
@@ -1677,20 +2158,25 @@ class VirtualHomeWorldBuilder {
           }
           continue;
         }
+        final isNexusMonolith = exhibit.id.startsWith('nexus_');
         final actionHint = exhibit.id == 'mall_directory'
             ? 'A · Cambiar de Plaza Famosa'
             : 'A · Abrir experiencia';
         final label = await VrTextLabel.create(
           '${exhibit.title}\n$actionHint',
           center: vm.Vector3.zero(),
-          height: 0.28,
+          height: isNexusMonolith ? 0.24 : 0.28,
           maxLines: 2,
           maxWidthPx: 1100,
           name: '${exhibit.id}_label',
         );
         if (generation != _generation) return;
         label.node.localTransform =
-            vm.Matrix4.translationValues(exhibit.x, 2.35, exhibit.z)
+            vm.Matrix4.translationValues(
+                exhibit.x,
+                isNexusMonolith ? 2.08 : 2.35,
+                exhibit.z,
+              )
               ..rotateY(exhibit.yaw)
               ..translateByVector3(vm.Vector3(0, 0, 0.09))
               ..rotateX(math.pi / 2)
@@ -1699,6 +2185,9 @@ class VirtualHomeWorldBuilder {
         root.add(label.node);
         _exhibits[label.node] = exhibit;
       }
+      final isNexusRotunda = ecosystemLayout.rooms.any(
+        (r) => r.id == 'nexus_rotunda',
+      );
       for (final portal in ecosystemLayout.portals) {
         final identity = HomeRoomIdentity.forRoom(portal.room);
         final isForLease = portal.room.isForLease;
@@ -1724,7 +2213,7 @@ class VirtualHomeWorldBuilder {
           ..localTransform =
               (vm.Matrix4.translationValues(
                   portal.signX,
-                  3.68,
+                  isNexusRotunda ? 3.94 : 3.68,
                   portal.signZ,
                 )
                 ..rotateY(portal.yaw)
@@ -1940,16 +2429,22 @@ class VirtualHomeWorldBuilder {
     _showcases.clear();
     _environmentRoot?.parent?.remove(_environmentRoot!);
     _environmentRoot = null;
+    _ambientMotesNode = null;
     _scene = null;
     _sunNode = null;
     _sunLight = null;
     _exhibits.clear();
+    _murals.clear();
+    _muralGroups.clear();
+    _muralScreenNodes.clear();
+    _muralGeneration++;
     _rooms.clear();
     _roomPortals.clear();
     _immersionFogDirty = false;
     _lastImmersionRoomId = null;
     _lastImmersionStrength = -1.0;
     _occluders.clear();
+    _ambientMotesNode = null;
     _architecture.clear();
     _elevationVariant = null;
     _crowd?.dispose();
