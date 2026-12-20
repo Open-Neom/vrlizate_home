@@ -56,7 +56,11 @@ abstract final class HomeSurfaceTextures {
     HomeSurface surface,
     int resolution,
   ) => _bundles[(surface, resolution)] ??= () async {
-    final cachePrefix = 'home_v3|${surface.name}|$resolution';
+    final version = switch (surface) {
+      HomeSurface.limestone || HomeSurface.brushedMetal => 4,
+      _ => 3,
+    };
+    final cachePrefix = 'home_v$version|${surface.name}|$resolution';
     final cachedColor = await PbrTextureLibrary.readCookedKtx2(
       '$cachePrefix|color',
     );

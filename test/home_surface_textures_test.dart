@@ -78,6 +78,44 @@ void main() {
       }
     });
 
+    for (final size in [256, 512]) {
+      test('staggered travertine and brushed trim tile at ${size}px', () {
+        final stone = HomeSurfaceTextureData.generate(
+          HomeSurface.limestone,
+          resolution: size,
+        );
+        final metal = HomeSurfaceTextureData.generate(
+          HomeSurface.brushedMetal,
+          resolution: size,
+        );
+        // The mortared joints have lower AO than the slab centers.
+        int ao(int x, int y) => stone.roughness[(y * size + x) * 4];
+        final q = size ~/ 4;
+        for (final x in [0, 2 * q]) {
+          expect(ao(x, q), lessThan(ao(x + q, q) - 30));
+          expect(ao(x + q, 3 * q), lessThan(ao(x, 3 * q) - 30));
+        }
+
+        // Wrapped texels are neighbors, not duplicate samples. Across a
+        // brushed stroke, allow the same variation as on interior rows.
+        for (final data in [stone, metal]) {
+          int red(int x, int y) => data.color[(y * size + x) * 4];
+          var seamX = 0, seamY = 0, interiorY = 0;
+          for (var i = 0; i < size; i++) {
+            seamX += (red(0, i) - red(size - 1, i)).abs();
+            seamY += (red(i, 0) - red(i, size - 1)).abs();
+            for (var y = 1; y < size; y++) {
+              interiorY += (red(i, y) - red(i, y - 1)).abs();
+            }
+          }
+          expect(seamX / size, lessThan(1.0));
+          final averageStep = interiorY / (size * (size - 1));
+          expect(seamY / size, lessThan(1.5 * averageStep + .5));
+          if (data == stone) expect(seamY / size, lessThan(1.0));
+        }
+      });
+    }
+
     test('scales procedural lobby resolution to 512px on high/ultra tiers', () {
       expect(HomeSurfaceTextures.resolutionForTier(VrQualityTier.low), 256);
       expect(HomeSurfaceTextures.resolutionForTier(VrQualityTier.medium), 256);

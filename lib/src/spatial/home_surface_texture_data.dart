@@ -56,7 +56,8 @@ class HomeSurfaceTextureData {
             // sedimentary veining, crisp beveled grout, satin-honed sheen.
             final row = (v * 2).floor();
             final rowV = v * 2 - row;
-            final shiftedU = (u + (row.isOdd ? .5 : 0.0)) % 1.0;
+            // Two slabs span one tile. Offset odd courses by half a slab.
+            final shiftedU = (u + (row.isOdd ? .25 : 0.0)) % 1.0;
             final col = (shiftedU * 2).floor();
             final colU = shiftedU * 2 - col;
             final slabHash = _cellHash(col, row, 109);
@@ -78,7 +79,7 @@ class HomeSurfaceTextureData {
                 grain * .008 -
                 pore;
             final baseLuma =
-                (.87 + coursing * .075 + slabHash * .038) +
+                (.87 + coursing * (.075 + slabHash * .038)) +
                 broad * .024 -
                 veinBand * .045 +
                 fine * .012;
@@ -159,8 +160,9 @@ class HomeSurfaceTextureData {
           case HomeSurface.brushedMetal:
             // Anodized architectural champagne-bronze / satin titanium:
             // crisp directional micro-brush streaks & low glossy-satin roughness.
-            final brush = _noise(u * .5, v * 4, 32, 83);
-            final microBrush = _noise(u * .25, v * 8, 64, 157);
+            // Wrap each axis at the tile edge, keeping the long brush strokes.
+            final brush = _noise(u, v, 16, 83, periodY: 128);
+            final microBrush = _noise(u, v, 16, 157, periodY: 512);
             final groove = math.sin(math.pi * 2 * (v * 56 + broad * .28));
             height =
                 .50 +
@@ -250,12 +252,19 @@ class HomeSurfaceTextureData {
     return (h & 65535) / 32767.5 - 1.0;
   }
 
-  static double _noise(double u, double v, int period, int seed) {
-    final x = u * period, y = v * period;
+  static double _noise(
+    double u,
+    double v,
+    int period,
+    int seed, {
+    int? periodY,
+  }) {
+    final rows = periodY ?? period;
+    final x = u * period, y = v * rows;
     final ix = x.floor(), iy = y.floor();
     final fx = x - ix, fy = y - iy;
     final sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    double value(int x, int y) => _cellHash(x % period, y % period, seed);
+    double value(int x, int y) => _cellHash(x % period, y % rows, seed);
 
     final a = value(ix, iy), b = value(ix + 1, iy);
     final c = value(ix, iy + 1), d = value(ix + 1, iy + 1);
