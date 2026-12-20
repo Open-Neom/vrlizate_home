@@ -604,6 +604,10 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   set _isDemoActive(bool value) => _ui.setRx(_ui.isDemoActive, value);
   bool get _isEnteringDemo => _ui.isEnteringDemo.peek;
   set _isEnteringDemo(bool value) => _ui.setRx(_ui.isEnteringDemo, value);
+  // The optical frame and remote overlay can both reparent the viewport
+  // during controller calibration. Move its element with them, including the
+  // GPU view and the current rig, instead of starting a second renderer.
+  final _viewportKey = GlobalKey(debugLabel: 'home-viewport');
   bool _routeVisible = true;
   bool _modalNavigationLatched = false;
   final VrDpadLatch _libraryDpadLatch = VrDpadLatch();
@@ -2133,7 +2137,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     _setGamepadAttached(true);
   }
 
-  /// StereoSceneView owns its IMU/spatial producers and stops them on unmount.
+  /// StereoSceneView stops its IMU/spatial producers through TickerMode.
   /// Home only suspends its additional input producers here.
   void _suspendHomeProducers({bool rebuild = true}) {
     if (_homeProducersSuspended) return;
@@ -2256,8 +2260,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // A room callback can push a route without going through _enterDemo.
-    // Rebuild already follows this inherited dependency change: remove the
-    // live GPU surface while preserving Home's retained scene and camera rig.
+    // Pause both rendering and input while the route is covered.
     _routeVisible =
         TickerMode.valuesOf(context).enabled &&
         (ModalRoute.isCurrentOf(context) ?? true);
@@ -5552,8 +5555,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
             // Isolated in its own Obx so status/zone/hover/overlay updates never rebuild the GPU view.
             Obx(() {
               final isDemoActive = _ui.isDemoActive.value;
-              final homeSurfaceActive = _routeVisible && !isDemoActive;
-              if (!homeSurfaceActive) return const SizedBox.shrink();
+              // A launched experience needs its own GPU resources. A temporary
+              // dialog only suspends the current view until it closes.
+              if (isDemoActive) return const SizedBox.shrink();
               final currentLook = _ui.currentLook.value;
               final qualityPreset = _ui.qualityPreset.value;
               final hudHidden = _ui.hudHidden.value;
@@ -5563,7 +5567,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
               final assistantCapturing = _ui.assistantCapturing.value;
               final pointerActive = _ui.pointerActive.value;
               final gazeSuppressed = _ui.gazeSuppressed.value;
-              return StereoSceneView(
+              final viewport = StereoSceneView(
                 scene: _scene,
                 rig: _rig,
                 arbiter: _arbiter,
@@ -5636,6 +5640,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
                 onPinchGrabUpdate: _handleLibraryPinchGrabUpdate,
                 onHandPinchEvent: _handleHomeHandPinchEvent,
                 onTick: _tick,
+              );
+              return TickerMode(
+                key: _viewportKey,
+                enabled: _routeVisible,
+                child: Offstage(offstage: !_routeVisible, child: viewport),
               );
             }),
 
