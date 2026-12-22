@@ -20,7 +20,7 @@ Shell espacial completo y tematizable para el **VRlizate SDK** (`v1.0.0`): panta
 
 - **Tu propia plataforma o showroom VR en minutos:** combina una pantalla de entrada limpia (`VrHomeLanding`), catálogo 2D (`VrHomeCatalog`), gestor de paquetes (`VrHomePackageLibrary`) y un lobby 3D navegable (`VirtualHomeView`).
 - **Desacoplado del almacenamiento y red:** `vrlizate_home` presenta únicamente datos y callbacks inyectados por tu app anfitriona; no escanea discos, no descarga `.vrlz` ni ejecuta runtimes por su cuenta (esa capa pertenece a [`vrlizate_apps`](../vrlizate_apps/README.md)).
-- **Tematizable de fábrica:** incluye temas `Aurora`, `Día` y `Medianoche` (`VrHomeThemeData`), iluminación espacial (`VrHomeLighting`) y planos declarativos (`VrHomeMallBlueprint`, `VrHomeRoomBlueprint`).
+- **Tematizable de fábrica:** incluye temas `Aurora`, `Día` y `Medianoche` (`VrHomeThemeData`), **6 estilos visuales personalizables del Nexus** (`VrHomeVisualStyle`: *Original, Realista, Caricatura, Bloques, Infantil, Neón juvenil*) que respetan intactos los `.vrlz`/`.vrlw` de autores y avatares remotos, iluminación espacial (`VrHomeLighting`) y planos declarativos (`VrHomeMallBlueprint`, `VrHomeRoomBlueprint`).
 - **Base blanca sin Firebase ni SINT:** el ejecutable [example/lib/main.dart](example/lib/main.dart) usa exclusivamente `MaterialApp` y `Navigator` estándar de Flutter.
 
 ```mermaid
@@ -40,7 +40,7 @@ flowchart LR
 | --- | --- | :---: |
 | `vrlizate_home.dart` | `VrHomeLanding`, `VrHomeCatalog`, `VrHomePackageLibrary`, `VrHomeThemeData`, `VrHomeMallBlueprint`, `VrHomeRoomBlueprint`, constantes i18n. | No |
 | `vrlizate_home_catalog.dart` | Modelos de inventario y categorías del catálogo. | No |
-| `vrlizate_home_spatial.dart` | `VirtualHomeView` (lobby 3D con 8 salas, biblioteca 3D, locomoción con colisión, puntero láser/mirada y escenario de avatar `HomeShowcase`). | Sí (Flutter GPU) |
+| `vrlizate_home_spatial.dart` | `VirtualHomeView` (lobby 3D en mano derecha sobre `flutter_scene ^0.25.1` con 8 salas, 6 estilos `VrHomeVisualStyle`, GI ligera en modo Realista, sombras estáticas `shadowStatic`, biblioteca 3D, locomoción con colisión, puntero láser/mirada y `HomeShowcase`). | Sí (Flutter GPU) |
 
 ---
 

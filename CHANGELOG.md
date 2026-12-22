@@ -1,3 +1,13 @@
+## Unreleased (flutter_scene 0.25.1 & Nexus Visual Styles) - 2026-12-22
+
+- **Upgrade to `flutter_scene ^0.25.1` & native right-handed coordinates (`+X` right, `-Z` forward):**
+  - Align `VirtualHomeLocomotionController` strafing, `homeLookRotation`, comfort snap-turn, and rim edge-turn to right-handed yaw/right axes.
+  - Remove legacy `scaleByVector3(-1, 1, 1)` X-mirror workarounds on 3D world signs, preview panels, and `VrDemoLibraryPanel`, and unmirror 3D phone controller controls in `LaserPointerNode`.
+  - Migrate `VirtualHomeView` and `HomePlazaInteractiveProps` to engine 2D value types (`Size2D`, `Vector2`, `SamplingQuality`).
+- **6 Customizable Nexus Visual Styles (`VrHomeVisualStyle`):**
+  - Add `original`, `realistic`, `cartoon`, `blocks`, `playful`, and `neon` visual presets for the Nexus plaza and local NPCs while leaving creator `.vrlz`/`.vrlw` experiences and remote user avatars untouched.
+  - Enable `shadowStatic` on static Nexus architectural batches and lightweight `updateWhenIdleOnly` diffuse Global Illumination specifically for `VrHomeVisualStyle.realistic` on `high`/`ultra` tiers.
+
 ## 1.0.0 - 2026-12-10
 
 - Add open-sky `HomeEcosystemLayout.nexusObservatory` dimensional observatory with astrolabe dais, 4 reflecting water mirrors, 8 pure dimensional portals, calm Nexus guide crowd, Aurora stellar nebula sky (`VrLook.stellar`), and ambient/portal particle effects (`VrParticles.dustMotes` / `portalSwirl`).
