@@ -487,16 +487,14 @@ class VrDemoLibraryPanel {
   ) {
     final node = _boxBuilder(w, h, d, color)
       ..raycastable = false
-      ..localTransform = vm.Matrix4.translationValues(-x, y, z);
+      ..localTransform = vm.Matrix4.translationValues(x, y, z);
     parent.add(node);
     return node;
   }
 
-  /// Screen-right is -X in this renderer. Do not mirror the camera or eye order.
+  /// Screen-right is +X in flutter_scene 0.25+. Do not mirror the camera or eye order.
   static vm.Matrix4 surfaceTransform(double screenX, double y, double z) =>
-      vm.Matrix4.translationValues(-screenX, y, z)
-        ..rotateX(math.pi / 2)
-        ..scaleByVector3(vm.Vector3(-1, 1, 1));
+      vm.Matrix4.translationValues(screenX, y, z)..rotateX(math.pi / 2);
 
   Future<void> refresh() async {
     if (_disposed) return;

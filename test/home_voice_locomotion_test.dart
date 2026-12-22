@@ -86,15 +86,15 @@ void main() {
       final rigRight = StereoHeadRig(eyeCenter: vm.Vector3(0, 1.6, 0));
       controller.startVoiceMotion(stickX: 0.78, durationSeconds: 1.05);
       runVoiceFrames(controller, rigRight, frames: 80);
-      // In flutter_scene left-handed projection, screen-right at identity pose is -X.
-      expect(rigRight.eyeCenter.x, closeTo(-1.65, 0.15));
+      // In flutter_scene 0.25+ right-handed projection, screen-right at identity pose is +X.
+      expect(rigRight.eyeCenter.x, closeTo(1.65, 0.15));
       expect(rigRight.eyeCenter.z, closeTo(0.0, 1e-4));
       expect(rigRight.yaw, closeTo(0.0, 1e-6));
 
       final rigLeft = StereoHeadRig(eyeCenter: vm.Vector3(0, 1.6, 0));
       controller.startVoiceMotion(stickX: -0.78, durationSeconds: 1.05);
       runVoiceFrames(controller, rigLeft, frames: 80);
-      expect(rigLeft.eyeCenter.x, closeTo(1.65, 0.15));
+      expect(rigLeft.eyeCenter.x, closeTo(-1.65, 0.15));
       expect(rigLeft.eyeCenter.z, closeTo(0.0, 1e-4));
       expect(rigLeft.yaw, closeTo(0.0, 1e-6));
     });

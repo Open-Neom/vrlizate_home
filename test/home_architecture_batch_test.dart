@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 // Compare CPU arrays with the actual resolved renderer, without creating GPU
 // geometry. These generators are intentionally not in Scene's public barrel.
-// ignore: implementation_imports
-import 'package:flutter_scene/src/geometry/primitives.dart'
+// ignore: depend_on_referenced_packages, implementation_imports
+import 'package:scene3d/src/geometry/primitives.dart'
     show buildCuboidArrays;
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_home/src/ecosystem/vr_home_ecosystem_room.dart';

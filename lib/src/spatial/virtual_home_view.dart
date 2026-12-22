@@ -1372,14 +1372,17 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     final size = MediaQuery.sizeOf(context);
     final vm.Ray ray;
     if (vrHandheldConsoleMode.value) {
-      ray = _rig.centerCamera().screenPointToRay(point, size);
+      ray = _rig.centerCamera().screenPointToRay(
+        point.toVector2(),
+        size.toSize2D(),
+      );
     } else {
       final half = size.width / 2;
       final right = point.dx >= half;
       final camera = _rig.eyeCamera(right ? StereoEye.right : StereoEye.left);
       ray = camera.screenPointToRay(
-        Offset(point.dx - (right ? half : 0), point.dy),
-        Size(half, size.height),
+        vm.Vector2(point.dx - (right ? half : 0), point.dy),
+        Size2D(half, size.height),
       );
     }
     _selectPointedRay(ray, gamepad: false);

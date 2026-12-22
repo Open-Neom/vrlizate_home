@@ -2289,8 +2289,7 @@ class VirtualHomeWorldBuilder {
         );
         screen.node
           ..localTransform = (vm.Matrix4.translationValues(0, 0, 0.065)
-            ..rotateX(math.pi / 2)
-            ..scaleByVector3(vm.Vector3(-1, 1, 1)))
+            ..rotateX(math.pi / 2))
           ..shadowCastingMode = ShadowCastingMode.off;
         group.add(screen.node);
         _muralScreenNodes[mural.id] = screen.node;
@@ -2355,8 +2354,7 @@ class VirtualHomeWorldBuilder {
               )
               ..rotateY(exhibit.yaw)
               ..translateByVector3(vm.Vector3(0, 0, 0.09))
-              ..rotateX(math.pi / 2)
-              ..scaleByVector3(vm.Vector3(-1, 1, 1));
+              ..rotateX(math.pi / 2);
         label.node.shadowCastingMode = ShadowCastingMode.off;
         root.add(label.node);
         _exhibits[label.node] = exhibit;
@@ -2394,8 +2392,7 @@ class VirtualHomeWorldBuilder {
                 )
                 ..rotateY(portal.yaw)
                 ..translateByVector3(vm.Vector3(0, 0, .16))
-                ..rotateX(math.pi / 2)
-                ..scaleByVector3(vm.Vector3(-1, 1, 1)))
+                ..rotateX(math.pi / 2))
           ..raycastable = false
           ..shadowCastingMode = ShadowCastingMode.off;
         root.add(doorSign.node);
@@ -2428,8 +2425,7 @@ class VirtualHomeWorldBuilder {
                 (vm.Matrix4.translationValues(wx, 1.56, wz)
                   ..rotateY(portal.yaw)
                   ..translateByVector3(vm.Vector3(0, 0, .28))
-                  ..rotateX(math.pi / 2)
-                  ..scaleByVector3(vm.Vector3(-1, 1, 1)))
+                  ..rotateX(math.pi / 2))
             ..shadowCastingMode = ShadowCastingMode.off;
           root.add(windowSign.node);
           _rooms[windowSign.node] = portal.room;
@@ -2448,8 +2444,7 @@ class VirtualHomeWorldBuilder {
           if (generation != _generation) return;
           sign.node.localTransform = vm.Matrix4.translationValues(0, 3.82, 12.34)
             ..rotateY(math.pi)
-            ..rotateX(math.pi / 2)
-            ..scaleByVector3(vm.Vector3(-1, 1, 1));
+            ..rotateX(math.pi / 2);
           sign.node.raycastable = false;
           root.add(sign.node);
         }
@@ -2481,9 +2476,7 @@ class VirtualHomeWorldBuilder {
           0,
           isNexus ? 5.48 : 5.55,
           isNexus ? -20.88 : -17.35,
-        )
-          ..rotateX(math.pi / 2)
-          ..scaleByVector3(vm.Vector3(-1, 1, 1));
+        )..rotateX(math.pi / 2);
         sign.node.raycastable = false;
         root.add(sign.node);
         if (isNexus) {

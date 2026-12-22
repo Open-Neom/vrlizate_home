@@ -22,7 +22,7 @@ import 'vr_home_spatial_bindings.dart';
   // independently per axis so vertical input cannot admit lateral noise.
   final horizontal = x.abs() > 0.015 ? x.clamp(-1.0, 1.0) : 0.0;
   return (
-    yaw: -horizontal * 2.2 * step,
+    yaw: horizontal * 2.2 * step,
     pitch: VrStickLook.pitchDelta(y, step),
   );
 }
@@ -117,7 +117,7 @@ class VirtualHomeLocomotionController {
     if (_snapTurnArmed && absX >= 0.62) {
       _snapTurnArmed = false;
       final rad = turnMode.snapDegrees * (pi / 180.0);
-      rig.rotate(x > 0 ? -rad : rad, 0);
+      rig.rotate(x > 0 ? rad : -rad, 0);
       HapticFeedback.selectionClick();
       return true;
     }
@@ -461,14 +461,14 @@ class VirtualHomeLocomotionController {
       intentY: intentY,
       atEdge: atEdge,
       enabled: edgeTurnEnabled,
-      heading: rig.bodyYaw,
+      heading: -rig.bodyYaw,
       dt: dt,
       manualLook: manualLook,
     );
     // rotate() can modify the tracked camera yaw when no spatial tracker is
     // active. This assist always belongs to the body and must observe its own
     // progress on the next frame, independently of physical head tracking.
-    rig.bodyYaw += input.yawDelta;
+    rig.bodyYaw -= input.yawDelta;
     return applySmoothLocomotion(
       currentEyeCenter: rig.eyeCenter,
       headOrientation: rig.orientation,
@@ -564,9 +564,9 @@ class VirtualHomeLocomotionController {
       forward.setValues(0, 0, -1);
     }
 
-    // flutter_scene's left-handed view uses screenRight = up × forward.
-    // With an identity pose screen-right is world -X, not local +X.
-    final right = vm.Vector3(forward.z, 0, -forward.x);
+    // flutter_scene 0.25+'s right-handed view uses screenRight = forward × up.
+    // With an identity pose (0, 0, -1), screen-right is world +X.
+    final right = vm.Vector3(-forward.z, 0, forward.x);
 
     // Combine stick deflection
     final moveDir = forward * stickY + right * stickX;

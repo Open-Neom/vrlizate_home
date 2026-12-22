@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene/scene.dart' hide LatheGeometry;
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_scene/vrlizate_scene.dart' show LatheGeometry;
 

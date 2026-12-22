@@ -172,7 +172,7 @@ void main() {
       b = step(diagonal, b, x: 1);
     }
     expect(vm.Vector2(b.x, b.z).length, closeTo(a.z.abs(), 1e-4));
-    expect(b.x, lessThan(0)); // renderer screen-right
+    expect(b.x, greaterThan(0)); // renderer screen-right
   });
 
   test(

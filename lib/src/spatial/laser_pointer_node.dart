@@ -183,42 +183,42 @@ class LaserPointerNode {
     );
 
     // 1.a Ergonomic L / R / Y / X / B / A button bands around the stick wells
-    // Local +X projects LEFT in flutter_scene when pointing along −Z.
+    // Local +X projects RIGHT in flutter_scene 0.25+ when pointing along −Z.
     for (final (id, size, pos, mat) in [
       (
         'btn_l',
         vm.Vector3(0.034, 0.0022, 0.013),
-        vm.Vector3(0.044, 0.0068, -0.022),
+        vm.Vector3(-0.044, 0.0068, -0.022),
         pbr(0.00, 0.65, 0.71, depthLayer: 2),
       ),
       (
         'btn_r',
         vm.Vector3(0.034, 0.0022, 0.013),
-        vm.Vector3(-0.044, 0.0068, -0.022),
+        vm.Vector3(0.044, 0.0068, -0.022),
         pbr(1.00, 0.57, 0.00, depthLayer: 2),
       ),
       (
         'btn_y',
         vm.Vector3(0.012, 0.0022, 0.026),
-        vm.Vector3(0.060, 0.0068, 0.001),
+        vm.Vector3(-0.060, 0.0068, 0.001),
         pbr(1.00, 0.84, 0.31, depthLayer: 2),
       ),
       (
         'btn_b',
         vm.Vector3(0.012, 0.0022, 0.026),
-        vm.Vector3(-0.060, 0.0068, 0.001),
+        vm.Vector3(0.060, 0.0068, 0.001),
         pbr(1.00, 0.32, 0.32, depthLayer: 2),
       ),
       (
         'btn_x',
         vm.Vector3(0.034, 0.0022, 0.013),
-        vm.Vector3(0.044, 0.0068, 0.023),
+        vm.Vector3(-0.044, 0.0068, 0.023),
         pbr(0.16, 0.47, 1.00, depthLayer: 2),
       ),
       (
         'btn_a',
         vm.Vector3(0.034, 0.0022, 0.013),
-        vm.Vector3(-0.044, 0.0068, 0.023),
+        vm.Vector3(0.044, 0.0068, 0.023),
         pbr(0.06, 0.73, 0.51, depthLayer: 2),
       ),
       (
@@ -272,8 +272,8 @@ class LaserPointerNode {
     );
 
     for (final (tag, x, scale, rimMat) in [
-      ('left', 0.038, 1.0, cyanRimMat),
-      ('right', -0.038, 0.82, orangeRimMat),
+      ('left', -0.038, 1.0, cyanRimMat),
+      ('right', 0.038, 0.82, orangeRimMat),
     ]) {
       controllerNode.add(
         Node(
@@ -327,7 +327,7 @@ class LaserPointerNode {
             ),
           )
           ..localTransform = vm.Matrix4.translation(
-            vm.Vector3(0.038, 0.010, 0.002),
+            vm.Vector3(-0.038, 0.010, 0.002),
           )
           ..raycastable = false
           ..add(
@@ -362,7 +362,7 @@ class LaserPointerNode {
             ),
           )
           ..localTransform = vm.Matrix4.translation(
-            vm.Vector3(-0.038, 0.0098, 0.002),
+            vm.Vector3(0.038, 0.0098, 0.002),
           )
           ..raycastable = false
           ..shadowCastingMode = ShadowCastingMode.off
@@ -533,10 +533,10 @@ class LaserPointerNode {
     double lookY = 0.0,
   }) {
     joystickKnobNode.localTransform = vm.Matrix4.translation(
-      vm.Vector3(0.038 - x * 0.009, 0.010, 0.002 - y * 0.009),
+      vm.Vector3(-0.038 + x * 0.009, 0.010, 0.002 - y * 0.009),
     );
     lookKnobNode.localTransform = vm.Matrix4.translation(
-      vm.Vector3(-0.038 - lookX * 0.009, 0.0098, 0.002 - lookY * 0.009),
+      vm.Vector3(0.038 + lookX * 0.009, 0.0098, 0.002 - lookY * 0.009),
     );
   }
 

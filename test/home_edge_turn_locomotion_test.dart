@@ -75,8 +75,8 @@ void main() {
     for (var frame = 0; frame < 240; frame++) {
       step(controller, rig, x: 1, y: 0);
     }
-    expect(rig.bodyYaw, closeTo(-math.pi / 2, 1e-5));
-    expect(rig.eyeCenter.x, lessThan(-10));
+    expect(rig.bodyYaw, closeTo(math.pi / 2, 1e-5));
+    expect(rig.eyeCenter.x, greaterThan(10));
     expect(rig.eyeCenter.z, closeTo(0, 1e-4));
   });
 
@@ -126,7 +126,7 @@ void main() {
       step(controller, rig, x: 1, y: 0, edgeTurnEnabled: false);
     }
     expect(rig.bodyYaw, 0);
-    expect(rig.eyeCenter.x, lessThan(-10));
+    expect(rig.eyeCenter.x, greaterThan(10));
     expect(rig.eyeCenter.z, closeTo(0, 1e-4));
   });
 

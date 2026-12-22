@@ -302,9 +302,7 @@ class DemoPreviewWorldPanel {
           )).node;
     node.name = name ?? '';
     node.raycastable = name == enterNodeName || name == backNodeName;
-    node.localTransform = pose.transformAt(0, y, 0.09)
-      ..rotateX(math.pi / 2)
-      ..scaleByVector3(vm.Vector3(-1, 1, 1));
+    node.localTransform = pose.transformAt(0, y, 0.09)..rotateX(math.pi / 2);
     return node;
   }
 
@@ -322,8 +320,7 @@ class DemoPreviewWorldPanel {
     _backButton.nodes.first.localTransform = pose.transformAt(0, -0.47, 0.05);
     for (var i = 0; i < _labels.length; i++) {
       _labels[i].localTransform = pose.transformAt(0, _labelY[i], 0.09)
-        ..rotateX(math.pi / 2)
-        ..scaleByVector3(vm.Vector3(-1, 1, 1));
+        ..rotateX(math.pi / 2);
     }
   }
 
