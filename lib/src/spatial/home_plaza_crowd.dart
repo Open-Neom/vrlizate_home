@@ -10,6 +10,7 @@ import 'package:vrlizate_scene/vrlizate_scene.dart';
 
 import '../theme/vr_home_theme.dart';
 import 'home_ecosystem_layout.dart';
+import 'home_visual_style.dart';
 import 'home_walk_space.dart';
 import 'vr_home_plaza_tutorial.dart';
 
@@ -538,6 +539,7 @@ final class HomePlazaCrowd {
   HomePlazaCrowd._({
     required this.visitors,
     required this.theme,
+    required this._visualStyle,
     List<HomeWalkableElevation> elevations = const [],
     List<_NpcSocialExchange> initialExchanges = const [],
   }) : elevations = List.unmodifiable(elevations) {
@@ -557,6 +559,7 @@ final class HomePlazaCrowd {
           yaw: v.yaw,
           pose: v.pose,
         ),
+        localLook: _lookFor(v.appearance),
       );
     }
   }
@@ -703,6 +706,7 @@ final class HomePlazaCrowd {
   factory HomePlazaCrowd.plan({
     required HomeEcosystemLayout layout,
     VrHomeThemeData theme = VrHomeThemeData.aurora,
+    VrHomeVisualStyle visualStyle = VrHomeVisualStyle.original,
     String? plazaBannerText,
   }) {
     final palettes = <VrAvatarAppearance>[
@@ -919,6 +923,7 @@ final class HomePlazaCrowd {
       return HomePlazaCrowd._(
         visitors: visitors,
         theme: theme,
+        visualStyle: visualStyle,
         elevations: layout.elevations,
         initialExchanges: const [],
       );
@@ -1273,9 +1278,94 @@ final class HomePlazaCrowd {
     return HomePlazaCrowd._(
       visitors: visitors,
       theme: theme,
+      visualStyle: visualStyle,
       elevations: layout.elevations,
       initialExchanges: initialExchanges,
     );
+  }
+
+  VrHomeVisualStyle _visualStyle;
+  VrHomeVisualStyle get visualStyle => _visualStyle;
+
+  /// Update the host's NPCs in place. Remote peers, dialogue, poses and the
+  /// authored appearance (also used by voice selection and picking) survive.
+  void setVisualStyle(VrHomeVisualStyle value) {
+    if (_disposed || value == _visualStyle) return;
+    _visualStyle = value;
+    for (final v in visitors) {
+      peerStage.setLocalLook(v.id, _lookFor(v.appearance));
+    }
+    peerStage.commitLocalLooks();
+  }
+
+  /// Evaluate once at creation or an explicit style change. Every switch
+  /// starts from the authored look, so palette and proportion edits never
+  /// accumulate. Spots and stripes use the same five existing part slots.
+  VrPeerAvatarLook? _lookFor(VrAvatarAppearance source) {
+    final style = _visualStyle;
+    if (style == VrHomeVisualStyle.original) return null;
+    final body = HSLColor.fromColor(Color(source.bodyColorArgb));
+    final trim = HSLColor.fromColor(Color(source.accentColorArgb));
+    int tone(double hue, double saturation, double lightness) =>
+        HSLColor.fromAHSL(1, hue % 360, saturation, lightness)
+            .toColor()
+            .toARGB32();
+    double head(double factor) => (source.headScale * factor).clamp(
+      VrAvatarAppearance.minHeadScale,
+      VrAvatarAppearance.maxHeadScale,
+    );
+    double features(double factor) => (source.featureScale * factor).clamp(
+      VrAvatarAppearance.minFeatureScale,
+      VrAvatarAppearance.maxFeatureScale,
+    );
+
+    final patterned = source.pattern != VrAvatarPattern.solid;
+    final appearance = switch (style) {
+      VrHomeVisualStyle.original => source,
+      VrHomeVisualStyle.realistic => source.copyWith(
+        bodyColorArgb: tone(body.hue, .30, .28 + body.lightness * .21),
+        accentColorArgb: tone(trim.hue, .39, .62),
+        pattern: VrAvatarPattern.solid,
+        headScale: head(.94),
+        featureScale: features(.93),
+      ),
+      VrHomeVisualStyle.cartoon => source.copyWith(
+        bodyColorArgb: tone(body.hue, .86, .53),
+        accentColorArgb: tone(trim.hue, .96, .65),
+        headScale: head(1.14),
+        featureScale: features(1.13),
+        faceShape: VrAvatarFaceShape.heart,
+        jawWidth: .88,
+        noseScale: 1.15,
+        browTilt: .36,
+      ),
+      VrHomeVisualStyle.blocks => source.copyWith(
+        bodyColorArgb: tone((body.hue / 45).round() * 45.0, .68, .44),
+        accentColorArgb: tone((trim.hue / 45).round() * 45.0, .80, .66),
+        pattern: VrAvatarPattern.solid,
+        faceShape: VrAvatarFaceShape.angular,
+        jawWidth: 1.22,
+        featureScale: features(.88),
+      ),
+      VrHomeVisualStyle.playful => source.copyWith(
+        bodyColorArgb: tone(body.hue, .78, .74),
+        accentColorArgb: tone(trim.hue, .89, .55),
+        pattern: patterned ? VrAvatarPattern.spots : VrAvatarPattern.solid,
+        headScale: head(1.19),
+        featureScale: features(1.19),
+        faceShape: VrAvatarFaceShape.round,
+        noseScale: .80,
+        browTilt: .22,
+      ),
+      VrHomeVisualStyle.neon => source.copyWith(
+        bodyColorArgb: tone(230 + 28 * (body.hue / 360), .60, .19),
+        accentColorArgb: tone(trim.hue, 1, .56),
+        pattern: patterned ? VrAvatarPattern.stripes : VrAvatarPattern.solid,
+        faceShape: VrAvatarFaceShape.angular,
+        browTilt: -.25,
+      ),
+    };
+    return (appearance: appearance, blockBody: style == VrHomeVisualStyle.blocks);
   }
 
   final List<HomePlazaVisitorState> visitors;

@@ -11,6 +11,7 @@ export 'src/spatial/home_ecosystem_layout.dart';
 export 'src/spatial/home_famous_mall_layout.dart';
 export 'src/spatial/home_peer_presence.dart';
 export 'src/spatial/home_plaza_crowd.dart';
+export 'src/spatial/home_visual_style.dart';
 export 'src/spatial/home_plaza_interactive_props.dart';
 export 'src/spatial/vr_home_plaza_tutorial.dart';
 export 'src/spatial/home_showcase.dart';

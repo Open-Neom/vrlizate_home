@@ -35,6 +35,7 @@ import 'home_retro_museum.dart';
 import 'home_room_identity.dart';
 import 'home_room_portal_immersion.dart';
 import 'home_plaza_crowd.dart';
+import 'home_visual_style.dart';
 import 'home_plaza_interactive_props.dart';
 import 'home_surface_textures.dart';
 import 'home_showcase.dart';
@@ -75,6 +76,7 @@ class VirtualHomeWorldBuilder {
     Iterable<HomeWallMural> wallMurals = const [],
     Iterable<VrHomeEcosystemRoom> ecosystemRooms = const [],
     this.theme = VrHomeThemeData.aurora,
+    this._visualStyle = VrHomeVisualStyle.original,
     VrHomeLighting? lighting,
     Iterable<VrWorldEntity>? worldObjects,
     HomePlazaTopology plazaTopology = HomePlazaTopology.boulevard,
@@ -112,6 +114,82 @@ class VirtualHomeWorldBuilder {
   VrHomeThemeData theme;
   final List<FloorWaypoint> waypoints = [];
 
+  VrHomeVisualStyle _visualStyle;
+  VrHomeVisualStyle get visualStyle => _visualStyle;
+  late final bool _isNexus = ecosystemLayout.rooms.any(
+    (room) => room.id == 'nexus_rotunda',
+  );
+
+  /// Restyle the host's own hub. Keep the live camera, seats, portal and
+  /// picking nodes, visitor state, library, lights, sky and water in place.
+  void setVisualStyle(VrHomeVisualStyle value) {
+    if (value == _visualStyle) return;
+    _visualStyle = value;
+    _crowd?.setVisualStyle(value);
+    final root = _environmentRoot;
+    if (_isNexus && root != null) {
+      _setupArchitecture(root, restyle: true);
+      final scene = _scene;
+      final phase = _lighting;
+      if (scene != null && phase != null) {
+        scene.environmentIntensity = _hubLight(_clockIntensity);
+      }
+    }
+  }
+
+  _NexusPalette? get _palette => _isNexus ? _nexusPalettes[_visualStyle] : null;
+
+  /// Visual copy for rendering and preview. Collision and interaction always
+  /// read the original layout. Preserve room badges, wayfinding and signage.
+  HomeLobbyBox styledArchitectureBox(HomeLobbyBox box) {
+    final palette = _palette;
+    final name = box.name;
+    if (palette == null || !name.startsWith('ecosystem_')) return box;
+    final plaza = box.zone == 'nexus' && name.startsWith('ecosystem_nexus_');
+    final pavilion = box.zone.startsWith('room_');
+    if (!plaza && !pavilion) return box;
+    final color = switch (box.finish) {
+      HomeLobbyFinish.stone when name == 'ecosystem_nexus_floor' =>
+        palette.deck,
+      HomeLobbyFinish.stone
+          when name.contains('_walkway_') || name.endsWith('_astrolabe_mid') =>
+        palette.path,
+      HomeLobbyFinish.stone when plaza || name.endsWith('_shrine_roof') =>
+        palette.pillar,
+      HomeLobbyFinish.plaster when name.contains('_wing_') => palette.pillar,
+      HomeLobbyFinish.trim
+          when plaza &&
+              !name.endsWith('_astrolabe_core') &&
+              !name.endsWith('_beacon') =>
+        palette.trim,
+      HomeLobbyFinish.oak when plaza && !name.endsWith('_backing') =>
+        palette.wood,
+      _ => box.color,
+    };
+    // Square the decorative bevels only. Keep the curved, walkable astrolabe
+    // and the real radial ramp matched to their original collision surface.
+    final shape =
+        _visualStyle == VrHomeVisualStyle.blocks &&
+            box.shape == HomeLobbyShape.beveledBox
+        ? HomeLobbyShape.cuboid
+        : box.shape;
+    if (color == box.color && shape == box.shape) return box;
+    return HomeLobbyBox(
+      name,
+      x: box.x,
+      y: box.y,
+      z: box.z,
+      width: box.width,
+      height: box.height,
+      depth: box.depth,
+      finish: box.finish,
+      shape: shape,
+      color: color,
+      zone: box.zone,
+      walkable: box.walkable,
+    );
+  }
+
   /// Compatibility with older Home callers. Apps now live in the library.
   final List<PortalPedestal> pedestals = [];
 
@@ -146,6 +224,14 @@ class VirtualHomeWorldBuilder {
     }
   }
 
+  // The physical daylight sky is much brighter than the old studio dome.
+  // Restore the exact authored intensity whenever the user returns to Original.
+  double _clockIntensity = 1;
+  double _hubLight(double base) {
+    if (_palette == null || _lighting == VrHomeLighting.night) return base;
+    return base * (_lighting == VrHomeLighting.day ? .24 : .6);
+  }
+
   void _applyClockLighting(Scene scene, VrHomeLighting phase) {
     final (sky, ibl, strength, color) = switch (phase) {
       VrHomeLighting.day => (VrSky.day(), 1.38, 3.25, vm.Vector3(1, .95, .86)),
@@ -176,7 +262,8 @@ class VirtualHomeWorldBuilder {
       ),
       _ => sky,
     };
-    VrSky.applySky(scene, activeSky, intensity: ibl);
+    _clockIntensity = ibl;
+    VrSky.applySky(scene, activeSky, intensity: _hubLight(ibl));
     _sunLight?.intensity = strength;
     _sunLight?.color = color;
     final rotation = vm.Quaternion.fromTwoVectors(
@@ -189,6 +276,16 @@ class VirtualHomeWorldBuilder {
       vm.Vector3.all(1),
     );
     _baseFogColor = sky.horizonColor.clone();
+    _applyClockFog(scene, phase, sky.horizonColor);
+    if (phase == VrHomeLighting.night) {
+      unawaited(_applyStellarSky(scene, _generation));
+    } else if (_ambientMotesNode != null) {
+      _ambientMotesNode!.parent?.remove(_ambientMotesNode!);
+      _ambientMotesNode = null;
+    }
+  }
+
+  void _applyClockFog(Scene scene, VrHomeLighting phase, vm.Vector3 horizon) {
     final (fogDensity, fogMaxOpacity) = switch (phase) {
       VrHomeLighting.day => (0.0012, 0.18),
       VrHomeLighting.dawn || VrHomeLighting.dusk => (0.0018, 0.26),
@@ -201,7 +298,7 @@ class VirtualHomeWorldBuilder {
     _immersionFogDirty = false;
     VrAtmosphericFogProfile(
       enabled: true,
-      color: sky.horizonColor,
+      color: horizon,
       density: _baseFogDensity,
       maxOpacity: fogMaxOpacity,
       heightFalloff: .052,
@@ -209,11 +306,33 @@ class VirtualHomeWorldBuilder {
       skyColorInfluence: phase == VrHomeLighting.day ? .30 : .24,
       sunInScatter: .1,
     ).applyTo(scene);
-    if (phase == VrHomeLighting.night) {
-      unawaited(_applyStellarSky(scene, _generation));
-    } else if (_ambientMotesNode != null) {
-      _ambientMotesNode!.parent?.remove(_ambientMotesNode!);
-      _ambientMotesNode = null;
+  }
+
+  // The default stellar preset would replace the physical sky's daylight
+  // haze. Only the hub's stock look follows the clock. Creative looks win.
+  static const _daytimeLook = VrLook(
+    inheritFog: true,
+    ambientOcclusion: true,
+    bloomIntensity: .08,
+    bloomThreshold: 1.45,
+    exposure: .9,
+  );
+
+  VrLook resolveHubLook(VrLook selected) {
+    if (_palette == null || _lighting == null || _usesStars ||
+        selected != defaultLookForTheme(theme)) {
+      return selected;
+    }
+    return _daytimeLook;
+  }
+
+  /// Restore the sky profile on a switch from a look that owned the fog.
+  void restoreClockFog() {
+    final scene = _scene;
+    final phase = _lighting;
+    final horizon = _baseFogColor;
+    if (scene != null && phase != null && horizon != null) {
+      _applyClockFog(scene, phase, horizon);
     }
   }
 
@@ -437,6 +556,7 @@ class VirtualHomeWorldBuilder {
       layout: ecosystemLayout,
       theme: theme,
       plazaBannerText: plazaBannerText,
+      visualStyle: visualStyle,
     );
     _interactiveProps?.dispose();
     _interactiveProps = HomePlazaInteractiveProps.plan(
@@ -607,8 +727,8 @@ class VirtualHomeWorldBuilder {
   }
 
   /// Applies tier-gated architectural realism polish (subtle Screen-Space
-  /// Reflections on honed travertine & bronze trims + sunlit crevice AO) on
-  /// `high`/`ultra` GPUs while keeping `low`/`medium` light and fast.
+  /// Reflections on honed travertine & bronze trims + sunlit crevice AO +
+  /// cached static contact shadows + lightweight idle-only GI for Realistic).
   void _applyScenePolish(Scene? scene, {required bool highEnd}) {
     if (scene == null) return;
     scene.screenSpaceReflections
@@ -620,6 +740,23 @@ class VirtualHomeWorldBuilder {
       scene.ambientOcclusion
         ..radius = 0.44
         ..directLightAffect = 0.28;
+    }
+    final useRealisticGi = highEnd && _visualStyle == VrHomeVisualStyle.realistic;
+    scene.globalIllumination
+      ..enabled = useRealisticGi
+      ..volumeMode = IrradianceVolumeMode.fitScene
+      ..resolution = vm.Vector3(12, 6, 12)
+      ..intensity = 0.55
+      ..visibility = 0.0
+      ..injectionResolution = IrradianceInjectionResolution.eighth
+      ..updateWhenIdleOnly = true;
+    final sun = _sunLight;
+    if (sun != null) {
+      sun
+        ..cacheStaticShadows = true
+        ..contactShadows =
+            highEnd && sun.castsShadow && scene.ambientOcclusion.enabled
+        ..contactShadowDistance = 0.28;
     }
   }
 
@@ -671,6 +808,7 @@ class VirtualHomeWorldBuilder {
           : vm.Vector3(1.0, 0.94, 0.84),
       intensity: isDark ? 2.25 : 3.1,
       castsShadow: enableShadows,
+      cacheStaticShadows: true,
       // Keep the shadow budget local to the plaza instead of the renderer's
       // four cascades extending 150 m. These are rasterized shadow maps.
       shadowCascadeCount: 2,
@@ -756,7 +894,13 @@ class VirtualHomeWorldBuilder {
     _updatePointLightPool(vm.Vector3(0, 1.6, 0), force: true);
   }
 
-  void _setupArchitecture(Node root) {
+  void _setupArchitecture(Node root, {bool restyle = false}) {
+    final previous = {
+      for (final item in _architecture)
+        (item.batch.zone, item.batch.finish): item.node,
+    };
+    _architecture.clear();
+    final style = _palette;
     // Vertex colors keep authored room palettes in six shared architectural
     // materials: sunlit warm travertine, alabaster limewash, natural European
     // oak, satin anodized champagne-bronze trim, and warm wool bouclé textiles.
@@ -812,10 +956,18 @@ class VirtualHomeWorldBuilder {
       for (final finish in HomeLobbyFinish.values)
         finish: _matte(
           0xFFFFFFFF,
-          roughness: roughness[finish]!,
-          metallic: finish == HomeLobbyFinish.trim ? .76 : 0,
+          roughness: style?.roughness ?? roughness[finish]!,
+          metallic: finish == HomeLobbyFinish.trim ? style?.metallic ?? .76 : 0,
         )..vertexColorWeight = 1,
     };
+    if (style != null && _visualStyle == VrHomeVisualStyle.neon) {
+      materials[HomeLobbyFinish.trim]!.emissiveFactor = vm.Vector4(
+        .01,
+        .35,
+        .52,
+        1,
+      );
+    }
     final bakedMaterials = {
       for (final finish in HomeLobbyFinish.values)
         finish: UnlitMaterial()
@@ -829,9 +981,14 @@ class VirtualHomeWorldBuilder {
           !box.name.contains('_avatar_mannequin_') &&
           !box.name.endsWith('_showcase_lounge_clearance'),
     );
-    for (final batch in HomeArchitectureBatch.group(solidBoxes)) {
-      final node = Node(name: 'lobby_${batch.zone}_${batch.finish.name}')
-        ..shadowStatic = true;
+    final boxes = style == null
+        ? solidBoxes
+        : solidBoxes.map(styledArchitectureBox);
+    for (final batch in HomeArchitectureBatch.group(boxes)) {
+      final node = restyle
+          ? previous[(batch.zone, batch.finish)]!
+          : (Node(name: 'lobby_${batch.zone}_${batch.finish.name}')
+              ..shadowStatic = true);
       final architecture = _HomeArchitectureVariant(
         node: node,
         batch: batch,
@@ -840,18 +997,20 @@ class VirtualHomeWorldBuilder {
         bakedMaterial: bakedMaterials[batch.finish]!,
       )..apply(baked: _bakedArchitecture);
       _architecture.add(architecture);
-      root.add(node);
-      _occluders.add(node);
+      if (!restyle) {
+        root.add(node);
+        _occluders.add(node);
+      }
     }
     if (ecosystemLayout.elevations.isNotEmpty) {
-      final isNexus = ecosystemLayout.rooms.any((r) => r.id == 'nexus_rotunda');
-      final elevationNode = Node(name: 'lobby_elevation_surfaces')
-        ..shadowStatic = true;
+      final elevationNode = restyle
+          ? _elevationVariant!.node
+          : (Node(name: 'lobby_elevation_surfaces')..shadowStatic = true);
       final variant = _HomeElevationVariant(
         node: elevationNode,
         elevations: ecosystemLayout.elevations,
-        color: isNexus
-            ? 0xFFD0C8BA
+        color: _isNexus
+            ? style?.deck ?? 0xFFD0C8BA
             : isDark
             ? (isMidnight ? 0xFF3B384C : 0xFF1C2D3C)
             : 0xFFE5DDD0,
@@ -859,10 +1018,13 @@ class VirtualHomeWorldBuilder {
         bakedMaterial: bakedMaterials[HomeLobbyFinish.stone]!,
       )..apply(baked: _bakedArchitecture);
       _elevationVariant = variant;
-      root.add(elevationNode);
-      _occluders.add(elevationNode);
+      if (!restyle) {
+        root.add(elevationNode);
+        _occluders.add(elevationNode);
+      }
     }
     _materialsReady = _dressArchitecture(_generation);
+    if (restyle) return;
     // Keep the open atrium clear overhead so the real physical HDR sky dome
     // (`Scene.skybox` driven by `VrSky.applyGradient`) shines directly into
     // the plaza instead of being blocked by a flat opaque ceiling card.
@@ -1129,10 +1291,16 @@ class VirtualHomeWorldBuilder {
     }
   }
 
+  int _finishRequest = 0;
   Future<void> _dressArchitecture(int generation) async {
+    final request = ++_finishRequest;
+    bool current() => generation == _generation && request == _finishRequest;
+    // Stylized finishes use the baked vertex palette directly. Never upload
+    // full PBR maps for a mode that won't sample them.
+    if (_palette != null && _visualStyle != VrHomeVisualStyle.realistic) return;
     final seen = <HomeLobbyFinish>{};
     for (final architecture in _architecture.toList()) {
-      if (generation != _generation) return;
+      if (!current()) return;
       if (!seen.add(architecture.batch.finish)) continue;
       try {
         await HomeSurfaceTextures.apply(
@@ -1141,8 +1309,16 @@ class VirtualHomeWorldBuilder {
           baked: architecture.bakedMaterial,
           details: !_bakedArchitecture,
           qualityTier: _textureTier,
-          isCurrent: () => generation == _generation,
+          isCurrent: current,
         );
+        if (current() &&
+            _isNexus &&
+            _visualStyle == VrHomeVisualStyle.realistic &&
+            !_bakedArchitecture) {
+          architecture.pbrMaterial
+            ..normalScale = 1
+            ..occlusionStrength = .96;
+        }
       } catch (error) {
         debugPrint('Home finish ${architecture.batch.finish.name}: $error');
       }
@@ -2879,6 +3055,66 @@ enum _GalleryStone {
     bevelSegments: 1,
   );
 }
+
+// sRGB colors become linear vertex colors in HomeArchitectureBatch. Keep
+// the deck and the four walking lanes distinct even without texture maps.
+typedef _NexusPalette = ({
+  int deck,
+  int path,
+  int pillar,
+  int trim,
+  int wood,
+  double? roughness,
+  double? metallic,
+});
+
+const _nexusPalettes = <VrHomeVisualStyle, _NexusPalette>{
+  VrHomeVisualStyle.realistic: (
+    deck: 0xFFC7B49B,
+    path: 0xFF4E555C,
+    pillar: 0xFFE1D4BF,
+    trim: 0xFFAD7D45,
+    wood: 0xFF865638,
+    roughness: null,
+    metallic: null,
+  ),
+  VrHomeVisualStyle.cartoon: (
+    deck: 0xFFFFD885,
+    path: 0xFF276593,
+    pillar: 0xFFFFF0CD,
+    trim: 0xFFF66449,
+    wood: 0xFF355779,
+    roughness: .89,
+    metallic: .02,
+  ),
+  VrHomeVisualStyle.blocks: (
+    deck: 0xFFA7B987,
+    path: 0xFF6A4C43,
+    pillar: 0xFFCFB589,
+    trim: 0xFFD89033,
+    wood: 0xFF754328,
+    roughness: .97,
+    metallic: 0.0,
+  ),
+  VrHomeVisualStyle.playful: (
+    deck: 0xFFACEDD8,
+    path: 0xFF7253B7,
+    pillar: 0xFFFFD6DE,
+    trim: 0xFFFFB348,
+    wood: 0xFF3BB8C3,
+    roughness: .39,
+    metallic: .08,
+  ),
+  VrHomeVisualStyle.neon: (
+    deck: 0xFF1C2446,
+    path: 0xFF5E448E,
+    pillar: 0xFF43547F,
+    trim: 0xFF34E5F1,
+    wood: 0xFF883FA6,
+    roughness: .36,
+    metallic: .42,
+  ),
+};
 
 /// Keeps one node/picking identity while switching quality. Each GPU variant
 /// uploads at most once per world build, and only if that quality is requested.

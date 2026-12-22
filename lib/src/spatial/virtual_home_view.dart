@@ -23,6 +23,7 @@ import 'home_ecosystem_layout.dart';
 import 'home_lobby_layout.dart';
 import 'home_peer_presence.dart';
 import 'home_plaza_crowd.dart';
+import 'home_visual_style.dart';
 import 'home_room_portal_immersion.dart';
 import 'vr_home_plaza_tutorial.dart';
 import 'home_spatial_metrics.dart';
@@ -479,6 +480,7 @@ class VirtualHomeScene extends StatefulWidget {
     super.key,
     required this.bindings,
     this.theme = VrHomeThemeData.aurora,
+    this.visualStyle = VrHomeVisualStyle.original,
     this.lighting,
     this.openPairingOnStart = false,
     this.startInHeadsetMode = false,
@@ -486,6 +488,7 @@ class VirtualHomeScene extends StatefulWidget {
 
   final VrHomeSpatialBindings bindings;
   final VrHomeThemeData theme;
+  final VrHomeVisualStyle visualStyle;
   /// Omit to retain the lighting authored by the theme.
   final VrHomeLighting? lighting;
 
@@ -534,6 +537,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
   // Modular Subsystems
   late VirtualHomeWorldBuilder _worldBuilder;
   Timer? _homeLightTimer;
+  bool _wasInheritingFog = false;
 
   void _syncHomeLighting() {
     _homeLightTimer?.cancel();
@@ -541,7 +545,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
     if (_foreground && widget.lighting == VrHomeLighting.automatic) {
       // A clock or timezone change is reflected within one minute while active.
       _homeLightTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        final previous = _worldBuilder.resolveHubLook(_currentLook);
         _worldBuilder.setLighting(widget.lighting);
+        if (mounted && previous != _worldBuilder.resolveHubLook(_currentLook)) {
+          setState(() {});
+        }
       });
     }
   }
@@ -761,6 +769,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       plazaBannerText: _bindings.plazaBannerText,
       lighting: widget.lighting,
       theme: widget.theme,
+      visualStyle: widget.visualStyle,
     );
     _attachWallMuralsListenable(_bindings.wallMuralsListenable);
     _walkSpace = _worldBuilder.createWalkSpace();
@@ -1064,6 +1073,7 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
         plazaBannerText: _bindings.plazaBannerText,
         lighting: widget.lighting,
         theme: widget.theme,
+        visualStyle: widget.visualStyle,
       );
       _attachWallMuralsListenable(_bindings.wallMuralsListenable);
       _walkSpace = _worldBuilder.createWalkSpace();
@@ -1085,6 +1095,9 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
       }
       _bindHost(openPairing: _pendingInitialPairing);
       if (!_isDemoActive) _resumeHomeProducers();
+    }
+    if (!coreHostChanged && widget.visualStyle != oldWidget.visualStyle) {
+      _worldBuilder.setVisualStyle(widget.visualStyle);
     }
     if (coreHostChanged || themeChanged) {
       _assistantPanelSnapshot = null;
@@ -5558,7 +5571,11 @@ class _VirtualHomeSceneState extends State<VirtualHomeScene>
               // A launched experience needs its own GPU resources. A temporary
               // dialog only suspends the current view until it closes.
               if (isDemoActive) return const SizedBox.shrink();
-              final currentLook = _ui.currentLook.value;
+              final currentLook = _worldBuilder.resolveHubLook(_ui.currentLook.value);
+              if (currentLook.inheritFog && !_wasInheritingFog) {
+                _worldBuilder.restoreClockFog();
+              }
+              _wasInheritingFog = currentLook.inheritFog;
               final qualityPreset = _ui.qualityPreset.value;
               final hudHidden = _ui.hudHidden.value;
               final isRemoteConnected = _ui.isRemoteConnected.value;
