@@ -210,7 +210,7 @@ void main() {
         busy: false,
         listening: false,
         speakingTts: false,
-        subtitleOverride: '3D · IA EN ESTACIÓN FARO · TTS OPCIONAL',
+        subtitleOverride: '3D · IA EN DOCK STATION · TTS OPCIONAL',
         onAction: actionsTriggered.add,
         onClose: () => closed++,
         meshBuilder: () => Mesh.primitives(primitives: const []),

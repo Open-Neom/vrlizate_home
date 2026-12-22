@@ -207,11 +207,11 @@ abstract final class VrHomeExperienceGuides {
     ),
     'pdf_reading_vr': (
       es: [
-        'Puedes abrir cualquier PDF local, la guía pública de la NASA o archivos grandes desde tu PC Faro en modo vectorial 1D o atril estereoscópico 3D con lectura en voz alta.',
+        'Puedes abrir cualquier PDF local, la guía pública de la NASA o archivos grandes desde tu PC Dock Station en modo vectorial 1D o atril estereoscópico 3D con lectura en voz alta.',
         _exitHint,
       ],
       en: [
-        'Open a local PDF, NASA’s public guide or large files from your Faro PC. Read in 1D vector mode or on a 3D stand, or listen as the text is read aloud.',
+        'Open a local PDF, NASA’s public guide or large files from your Dock Station PC. Read in 1D vector mode or on a 3D stand, or listen as the text is read aloud.',
         _englishExitHint,
       ],
     ),
